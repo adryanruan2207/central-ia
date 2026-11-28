@@ -2706,13 +2706,14 @@ export default {
       // Produção autônoma de até 9 rascunhos por dia (3 por canal).
       // Cada execução cria no máximo um rascunho para distribuir carga e evitar picos de IA.
       // A fila permanece em draft: nenhuma API social é chamada nesta etapa.
-      // Aprovação interna automática: só libera produtos com programa já aprovado,
-      // links HTTPS cadastrados e comissão informada. Não aprova contas nem inventa dados.
+      // Só libera automaticamente produtos Awin com taxa e produto confirmados recentemente pela API oficial.
+      // Outros provedores permanecem em pesquisa até existir verificação oficial equivalente.
+      const commissionVerificationCutoff = new Date(Date.parse(now) - 7 * 24 * 60 * 60 * 1000).toISOString();
       const promotedProducts = await env.DB.prepare(
-        "UPDATE affiliate_products SET status = 'ready', updated_at = ? WHERE status IN ('research', 'approved') AND affiliate_program_id IN (SELECT id FROM affiliate_programs WHERE status = 'approved') AND product_url LIKE 'https://%' AND affiliate_url LIKE 'https://%' AND commission_rate > 0 AND commission_rate <= 100 AND commission_source_url LIKE 'https://%'"
-      ).bind(now).run();
+        "UPDATE affiliate_products SET status = 'ready', updated_at = ? WHERE status IN ('research', 'approved') AND affiliate_program_id IN (SELECT id FROM affiliate_programs WHERE status = 'approved' AND LOWER(name) LIKE '%awin%') AND product_url LIKE 'https://%' AND affiliate_url LIKE 'https://%' AND commission_rate > 0 AND commission_rate <= 100 AND commission_source_url LIKE 'https://%' AND EXISTS (SELECT 1 FROM activity_log v WHERE v.event = 'awin_product_commission_verified' AND json_valid(v.details) AND json_extract(v.details, '$.product_id') = affiliate_products.id AND CAST(json_extract(v.details, '$.commission_rate') AS REAL) = affiliate_products.commission_rate AND v.created_at >= ? AND v.created_at <= ?)"
+      ).bind(now, commissionVerificationCutoff, now).run();
       if (Number(promotedProducts?.meta?.changes || 0) > 0) {
-        await record(env, "affiliate_products_auto_ready", JSON.stringify({ count: promotedProducts.meta.changes, checked_at: now, rule: "approved_program_https_links_commission_present" }));
+        await record(env, "affiliate_products_auto_ready", JSON.stringify({ count: promotedProducts.meta.changes, checked_at: now, rule: "approved_awin_program_https_links_fresh_official_commission_verification" }));
       }
       const campaignDay = now.slice(0, 10);
       const campaignPrefix = "CENTRAL IA AUTO • " + campaignDay + " •";
