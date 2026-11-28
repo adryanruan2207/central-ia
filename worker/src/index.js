@@ -126,9 +126,10 @@ async function syncAwinTransactionSnapshot(env, nowIso) {
   // também captura vendas mais antigas que foram aprovadas/recusadas recentemente.
   const transactionPayload = await fetchTransactions("transaction");
   const validationPayload = await fetchTransactions("validation");
+  const amendmentPayload = await fetchTransactions("amendment");
   const byId = new Map();
   const withoutId = [];
-  for (const item of [...transactionPayload, ...validationPayload]) {
+  for (const item of [...transactionPayload, ...validationPayload, ...amendmentPayload]) {
     const id = String(item.id ?? "");
     if (/^\d+$/.test(id)) byId.set(id, { ...(byId.get(id) || {}), ...item });
     else withoutId.push(item);
@@ -178,7 +179,7 @@ async function syncAwinTransactionSnapshot(env, nowIso) {
       newlyPaid.push({ id, amount: state.commission_amount, currency });
     }
   }
-  const snapshot = { source: "Awin Publisher API", publisher_id: String(env.AWIN_PUBLISHER_ID), period: { start_date: fmt(start), end_date: fmt(end), timezone: "UTC", date_types: ["transaction", "validation"] }, transaction_count: payload.length, totals_by_currency: totals, transaction_states: transactionStates, synced_at: nowIso, accounting_note: "Pendentes não são receita confirmada. Aprovadas só contam como pagas quando paidToPublisher=true. Valores não são convertidos entre moedas." };
+  const snapshot = { source: "Awin Publisher API", publisher_id: String(env.AWIN_PUBLISHER_ID), period: { start_date: fmt(start), end_date: fmt(end), timezone: "UTC", date_types: ["transaction", "validation", "amendment"] }, transaction_count: payload.length, totals_by_currency: totals, transaction_states: transactionStates, synced_at: nowIso, accounting_note: "Pendentes não são receita confirmada. Aprovadas só contam como pagas quando paidToPublisher=true. Valores não são convertidos entre moedas." };
   await record(env, "awin_auto_sync_success", JSON.stringify(snapshot));
   for (const item of newlyPaid) {
     await notifyOwner(env, "awin-paid-transaction:" + item.id,
