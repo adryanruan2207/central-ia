@@ -2231,6 +2231,7 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
           : response.status === 403 ? "Seu usuário não tem acesso à conta do anunciante ou precisa de permissão Viewer (ou superior)."
           : response.status === 422 ? "O Publisher não tem vínculo ativo com esse anunciante ou o destino não é permitido."
           : response.status === 429 ? "Limite de chamadas Awin atingido; aguarde antes de tentar novamente."
+          : response.status === 503 ? "Serviço Awin temporariamente indisponível; aguarde o tempo indicado antes de tentar novamente."
           : "A Awin não gerou um link rastreável para esse destino.";
         const retryAfter = response.headers.get("Retry-After");
         const downstreamStatus = response.status === 429 ? 429 : response.status === 503 ? 503 : 502;
