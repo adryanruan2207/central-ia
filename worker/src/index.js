@@ -1539,6 +1539,18 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
       else if (item.program_status !== "approved") blockers.push("Programa ainda não está marcado como aprovado");
       if (!commissionVerified) blockers.push(/awin/i.test(String(item.program_name || "")) ? "Comissão não confirmada recentemente pela API oficial Awin para este programa e esta taxa" : "Este programa ainda não possui integração oficial de verificação de comissão na CENTRAL IA; a taxa cadastrada não será tratada como confirmada");
       const ready = blockers.length === 0;
+      const nextActions = [...new Set(blockers.map(blocker => {
+        if (/pesquisa de catálogo/.test(blocker)) return "Atualizar a pesquisa do produto";
+        if (/Link original HTTPS/.test(blocker)) return "Corrigir o link original do produto";
+        if (/Link rastreável HTTPS/.test(blocker)) return "Cadastrar ou gerar o link rastreável de afiliado";
+        if (/Comissão positiva/.test(blocker)) return "Confirmar o percentual de comissão";
+        if (/fonte oficial da comissão/.test(blocker)) return "Informar a fonte oficial da comissão";
+        if (/Programa de afiliados não vinculado/.test(blocker)) return "Vincular um programa de afiliados";
+        if (/Programa ainda não está marcado como aprovado/.test(blocker)) return "Concluir a aprovação do programa de afiliados";
+        if (/Comissão não confirmada/.test(blocker)) return "Verificar novamente a comissão pela API oficial Awin";
+        if (/não possui integração oficial/.test(blocker)) return "Aguardar integração oficial de verificação deste programa";
+        return "Revisar os requisitos pendentes da campanha";
+      }))];
       return {
         id: item.id, name: item.name, marketplace: item.marketplace, affiliate_program_id: item.affiliate_program_id || null,
         product_url: item.product_url, affiliate_url: item.affiliate_url,
@@ -1549,6 +1561,8 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
         research_freshness: researchIsOld ? "stale_or_not_researched" : "researched_within_7_days",
         campaign_status: ready ? "ready" : "blocked",
         blockers,
+        next_actions: nextActions,
+        next_step: ready ? "Produto liberado para gerar rascunho; publicação externa ainda depende da conexão e autorização do canal." : nextActions[0],
         disclosure_required: true,
         notice: ready ? "Taxa percentual confirmada recentemente pela API oficial Awin para este programa; isso não garante comissão em toda venda." : "Não publicar enquanto houver bloqueios; links e taxas informados não substituem confirmação oficial da comissão."
       };
