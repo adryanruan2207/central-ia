@@ -2228,8 +2228,8 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || typeof payload.url !== "string" || !/^https:\/\//i.test(payload.url)) {
         const message = response.status === 401 ? "Token Awin inválido ou expirado."
-          : response.status === 403 ? "A conta não tem permissão para usar a API de links Awin."
-          : response.status === 422 ? "O Publisher não está aprovado para esse anunciante ou o destino não é permitido."
+          : response.status === 403 ? "Seu usuário não tem acesso à conta do anunciante ou precisa de permissão Viewer (ou superior)."
+          : response.status === 422 ? "O Publisher não tem vínculo ativo com esse anunciante ou o destino não é permitido."
           : response.status === 429 ? "Limite de chamadas Awin atingido; aguarde antes de tentar novamente."
           : "A Awin não gerou um link rastreável para esse destino.";
         return json({ error: message, upstream_status: response.status || 502,
