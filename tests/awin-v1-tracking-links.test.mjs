@@ -21,7 +21,8 @@ test("Awin tracking links do not consume short-link quota automatically", () => 
 });
 
 test("Awin tracking link route distinguishes membership and rate-limit failures", () => {
-  assert.match(worker, /response\.status === 422 \? "O Publisher não está aprovado para esse anunciante ou o destino não é permitido\."/);
+  assert.match(worker, /response\.status === 403 \? "Seu usuário não tem acesso à conta do anunciante ou precisa de permissão Viewer \(ou superior\)\."/);
+  assert.match(worker, /response\.status === 422 \? "O Publisher não tem vínculo ativo com esse anunciante ou o destino não é permitido\."/);
   assert.match(worker, /response\.status === 429 \? "Limite de chamadas Awin atingido/);
   assert.match(worker, /Retry-After/);
 });
