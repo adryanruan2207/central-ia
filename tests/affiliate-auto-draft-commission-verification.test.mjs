@@ -23,3 +23,17 @@ test("unverified or non-Awin products cannot enter the autonomous draft ranking"
   assert.match(selection, /AND EXISTS \(SELECT 1 FROM activity_log v/);
   assert.ok(selection.indexOf("AND EXISTS (SELECT 1 FROM activity_log v") < selection.indexOf(").bind(commissionVerificationCutoff, now).all()"));
 });
+
+const promotionStart = worker.indexOf("const promotedProducts = await env.DB.prepare(");
+const promotionEnd = worker.indexOf("const campaignDay =", promotionStart);
+assert.ok(promotionStart >= 0 && promotionEnd > promotionStart, "automatic ready promotion query must exist");
+const promotion = worker.slice(promotionStart, promotionEnd);
+
+test("automatic ready promotion uses the same fresh official commission gate", () => {
+  assert.match(promotion, /LOWER\(name\) LIKE '%awin%'/);
+  assert.match(promotion, /v\.event = 'awin_product_commission_verified'/);
+  assert.match(promotion, /json_extract\(v\.details, '\$\.product_id'\) = affiliate_products\.id/);
+  assert.match(promotion, /CAST\(json_extract\(v\.details, '\$\.commission_rate'\) AS REAL\) = affiliate_products\.commission_rate/);
+  assert.match(promotion, /v\.created_at >= \? AND v\.created_at <= \?/);
+  assert.match(promotion, /\.bind\(now, commissionVerificationCutoff, now\)\.run\(\)/);
+});

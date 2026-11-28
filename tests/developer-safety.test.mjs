@@ -391,15 +391,17 @@ test("cron gera até nove rascunhos afiliados por dia sem publicar externamente"
 });
 
 test("cron libera produtos elegíveis sem clique, sem inventar aprovação externa", () => {
-  const start = worker.indexOf("Aprovação interna automática");
+  const start = worker.indexOf("Só libera automaticamente produtos Awin");
   const end = worker.indexOf("const campaignDay", start);
   assert.notEqual(start, -1);
   const section = worker.slice(start, end);
   assert.match(section, /SET status = 'ready'/);
-  assert.match(section, /affiliate_programs WHERE status = 'approved'/);
+  assert.match(section, /affiliate_programs WHERE status = 'approved' AND LOWER\(name\) LIKE '%awin%'/);
   assert.match(section, /product_url LIKE 'https:\/\/%'/);
   assert.match(section, /affiliate_url LIKE 'https:\/\/%'/);
   assert.match(section, /commission_rate > 0 AND commission_rate <= 100/);
+  assert.match(section, /awin_product_commission_verified/);
+  assert.match(section, /json_valid\(v\.details\)/);
   assert.match(section, /affiliate_products_auto_ready/);
   assert.match(section, /Não aprova contas nem inventa dados/);
 });
