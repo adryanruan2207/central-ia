@@ -7,10 +7,11 @@ const start = worker.indexOf("async function syncAwinTransactionSnapshot");
 const end = worker.indexOf("async function runMinuteHealthAudit", start);
 const sync = worker.slice(start, end);
 
-test("Awin automatic sync checks both transaction and validation date windows", () => {
+test("Awin automatic sync checks transaction, validation and amendment date windows", () => {
   assert.match(sync, /fetchTransactions\("transaction"\)/);
   assert.match(sync, /fetchTransactions\("validation"\)/);
-  assert.match(sync, /date_types: \["transaction", "validation"\]/);
+  assert.match(sync, /fetchTransactions\("amendment"\)/);
+  assert.match(sync, /date_types: \["transaction", "validation", "amendment"\]/);
 });
 
 test("Awin automatic sync deduplicates transactions returned by both date filters", () => {
