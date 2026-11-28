@@ -2707,7 +2707,7 @@ export default {
       // Cada execução cria no máximo um rascunho para distribuir carga e evitar picos de IA.
       // A fila permanece em draft: nenhuma API social é chamada nesta etapa.
       // Só libera automaticamente produtos Awin com taxa e produto confirmados recentemente pela API oficial.
-      // Outros provedores permanecem em pesquisa até existir verificação oficial equivalente.
+      // Outros provedores permanecem em pesquisa até existir verificação oficial equivalente. Não aprova contas nem inventa dados.
       const commissionVerificationCutoff = new Date(Date.parse(now) - 7 * 24 * 60 * 60 * 1000).toISOString();
       const promotedProducts = await env.DB.prepare(
         "UPDATE affiliate_products SET status = 'ready', updated_at = ? WHERE status IN ('research', 'approved') AND affiliate_program_id IN (SELECT id FROM affiliate_programs WHERE status = 'approved' AND LOWER(name) LIKE '%awin%') AND product_url LIKE 'https://%' AND affiliate_url LIKE 'https://%' AND commission_rate > 0 AND commission_rate <= 100 AND commission_source_url LIKE 'https://%' AND EXISTS (SELECT 1 FROM activity_log v WHERE v.event = 'awin_product_commission_verified' AND json_valid(v.details) AND json_extract(v.details, '$.product_id') = affiliate_products.id AND CAST(json_extract(v.details, '$.commission_rate') AS REAL) = affiliate_products.commission_rate AND v.created_at >= ? AND v.created_at <= ?)"
