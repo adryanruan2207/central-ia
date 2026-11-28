@@ -110,15 +110,30 @@ async function syncAwinTransactionSnapshot(env, nowIso) {
   const end = new Date(nowIso);
   const start = new Date(end.getTime() - 7 * 24 * 60 * 60 * 1000);
   const fmt = value => value.toISOString().slice(0, 19);
-  const endpoint = new URL("https://api.awin.com/publishers/" + encodeURIComponent(String(env.AWIN_PUBLISHER_ID)) + "/transactions/");
-  endpoint.searchParams.set("startDate", fmt(start));
-  endpoint.searchParams.set("endDate", fmt(end));
-  endpoint.searchParams.set("timezone", "UTC");
-  endpoint.searchParams.set("dateType", "transaction");
-  const response = await fetch(endpoint.toString(), { headers: { "Authorization": "Bearer " + env.AWIN_API_TOKEN, "Accept": "application/json" }, signal: AbortSignal.timeout(15000) });
-  if (!response.ok) throw new Error("Awin API respondeu HTTP " + response.status);
-  const payload = await response.json();
-  if (!Array.isArray(payload)) throw new Error("Formato inesperado na resposta de transações Awin");
+  const fetchTransactions = async (dateType) => {
+    const endpoint = new URL("https://api.awin.com/publishers/" + encodeURIComponent(String(env.AWIN_PUBLISHER_ID)) + "/transactions/");
+    endpoint.searchParams.set("startDate", fmt(start));
+    endpoint.searchParams.set("endDate", fmt(end));
+    endpoint.searchParams.set("timezone", "UTC");
+    endpoint.searchParams.set("dateType", dateType);
+    const response = await fetch(endpoint.toString(), { headers: { "Authorization": "Bearer " + env.AWIN_API_TOKEN, "Accept": "application/json" }, signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error("Awin API (" + dateType + ") respondeu HTTP " + response.status);
+    const result = await response.json();
+    if (!Array.isArray(result)) throw new Error("Formato inesperado na resposta de transações Awin (" + dateType + ")");
+    return result;
+  };
+  // A janela por data de transação encontra vendas recentes; a janela por validação
+  // também captura vendas mais antigas que foram aprovadas/recusadas recentemente.
+  const transactionPayload = await fetchTransactions("transaction");
+  const validationPayload = await fetchTransactions("validation");
+  const byId = new Map();
+  const withoutId = [];
+  for (const item of [...transactionPayload, ...validationPayload]) {
+    const id = String(item.id ?? "");
+    if (/^\d+$/.test(id)) byId.set(id, { ...(byId.get(id) || {}), ...item });
+    else withoutId.push(item);
+  }
+  const payload = [...byId.values(), ...withoutId];
   const totals = {};
   for (const item of payload) {
     const commission = Number(item.commissionAmount?.amount ?? item.commissionAmount ?? 0);
@@ -163,7 +178,7 @@ async function syncAwinTransactionSnapshot(env, nowIso) {
       newlyPaid.push({ id, amount: state.commission_amount, currency });
     }
   }
-  const snapshot = { source: "Awin Publisher API", publisher_id: String(env.AWIN_PUBLISHER_ID), period: { start_date: fmt(start), end_date: fmt(end), timezone: "UTC" }, transaction_count: payload.length, totals_by_currency: totals, transaction_states: transactionStates, synced_at: nowIso, accounting_note: "Pendentes não são receita confirmada. Aprovadas só contam como pagas quando paidToPublisher=true. Valores não são convertidos entre moedas." };
+  const snapshot = { source: "Awin Publisher API", publisher_id: String(env.AWIN_PUBLISHER_ID), period: { start_date: fmt(start), end_date: fmt(end), timezone: "UTC", date_types: ["transaction", "validation"] }, transaction_count: payload.length, totals_by_currency: totals, transaction_states: transactionStates, synced_at: nowIso, accounting_note: "Pendentes não são receita confirmada. Aprovadas só contam como pagas quando paidToPublisher=true. Valores não são convertidos entre moedas." };
   await record(env, "awin_auto_sync_success", JSON.stringify(snapshot));
   for (const item of newlyPaid) {
     await notifyOwner(env, "awin-paid-transaction:" + item.id,
