@@ -2231,9 +2231,12 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
           : response.status === 403 ? "Seu usuário não tem acesso à conta do anunciante ou precisa de permissão Viewer (ou superior)."
           : response.status === 422 ? "O Publisher não tem vínculo ativo com esse anunciante ou o destino não é permitido."
           : response.status === 429 ? "Limite de chamadas Awin atingido; aguarde antes de tentar novamente."
+          : response.status === 503 ? "Serviço Awin temporariamente indisponível; aguarde o tempo indicado antes de tentar novamente."
           : "A Awin não gerou um link rastreável para esse destino.";
+        const retryAfter = response.headers.get("Retry-After");
+        const downstreamStatus = response.status === 429 ? 429 : response.status === 503 ? 503 : 502;
         return json({ error: message, upstream_status: response.status || 502,
-          ...(response.headers.get("Retry-After") ? { retry_after: response.headers.get("Retry-After") } : {}) }, 502);
+          ...(retryAfter ? { retry_after: retryAfter } : {}) }, downstreamStatus);
       }
       await record(env, "awin_tracking_link_created", JSON.stringify({ advertiser_id: advertiserId, publisher_id: String(env.AWIN_PUBLISHER_ID), destination_host: new URL(destinationUrl).hostname, api_version: "v1", created_at: new Date().toISOString() }));
       return json({ affiliate_url: payload.url, advertiser_id: advertiserId, source: "Awin Tracking Links API v1", created_at: new Date().toISOString() });
