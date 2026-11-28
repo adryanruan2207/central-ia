@@ -16,6 +16,12 @@ function cors(request, response) {
 }
 
 
+function getAwinCommissionGroups(payload) {
+  if (Array.isArray(payload?.commissionGroups)) return payload.commissionGroups;
+  if (Array.isArray(payload?.commissionGroup)) return payload.commissionGroup;
+  return [];
+}
+
 const enc = new TextEncoder();
 const b64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/=/g,"").replaceAll("+","-").replaceAll("/","_");
 async function signSession(payload, secret) {
@@ -2148,7 +2154,7 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
         upstream_status: response.status
       }, 502);
       const payload = await response.json();
-      const groups = Array.isArray(payload.commissionGroup) ? payload.commissionGroup : [];
+      const groups = getAwinCommissionGroups(payload);
       const group = groups.find(item => String(item.groupId ?? "") === commissionGroupId);
       if (!group) return json({ error: "Grupo de comissão não encontrado na resposta oficial da Awin; nenhum dado foi alterado." }, 404);
       if (String(group.type || "").toLowerCase() !== "percentage") {
@@ -2189,7 +2195,7 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
       const response = await fetch(endpoint.toString(), { headers: { "Authorization": "Bearer " + env.AWIN_API_TOKEN, "Accept": "application/json" }, signal: AbortSignal.timeout(15000) });
       if (!response.ok) return json({ error: response.status === 401 ? "Token Awin inválido ou expirado." : response.status === 403 ? "A conta não tem relação ativa ou permissão para esse anunciante." : "Não foi possível consultar as comissões oficiais na Awin.", upstream_status: response.status }, 502);
       const payload = await response.json();
-      const groups = Array.isArray(payload.commissionGroup) ? payload.commissionGroup : [];
+      const groups = getAwinCommissionGroups(payload);
       return json({ source: "Awin Publisher API", advertiser_id: advertiserId, publisher_id: String(env.AWIN_PUBLISHER_ID), commission_groups: groups.map(group => ({
         group_id: group.groupId, group_code: group.groupCode, group_name: group.groupName, type: group.type,
         ...(group.type === "percentage" && Number.isFinite(Number(group.percentage)) ? { percentage: Number(group.percentage) } : {}),
