@@ -130,7 +130,7 @@ async function syncAwinTransactionSnapshot(env, nowIso) {
   const withoutId = [];
   for (const item of [...transactionPayload, ...validationPayload]) {
     const id = String(item.id ?? "");
-    if (/^\\d+$/.test(id)) byId.set(id, { ...(byId.get(id) || {}), ...item });
+    if (/^\d+$/.test(id)) byId.set(id, { ...(byId.get(id) || {}), ...item });
     else withoutId.push(item);
   }
   const payload = [...byId.values(), ...withoutId];
