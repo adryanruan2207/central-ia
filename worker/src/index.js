@@ -2722,9 +2722,10 @@ export default {
       const campaignDraftsToday = Number(campaignCountRow?.total || 0);
       if (campaignDraftsToday < 9 && env.AI) {
         try {
+          const commissionVerificationCutoff = new Date(Date.parse(now) - 7 * 24 * 60 * 60 * 1000).toISOString();
           const eligibleRows = await env.DB.prepare(
-            "SELECT p.id, p.name, p.marketplace, p.product_url, p.affiliate_url, p.commission_rate, p.commission_source_url, p.notes, p.updated_at, a.name AS program_name FROM affiliate_products p JOIN affiliate_programs a ON a.id = p.affiliate_program_id WHERE p.status IN ('ready', 'approved') AND a.status = 'approved' AND p.affiliate_url LIKE 'https://%' AND p.product_url LIKE 'https://%' AND p.commission_rate IS NOT NULL AND p.commission_rate > 0 AND p.commission_rate <= 100 AND p.commission_source_url LIKE 'https://%'"
-          ).all();
+            "SELECT p.id, p.name, p.marketplace, p.product_url, p.affiliate_url, p.commission_rate, p.commission_source_url, p.notes, p.updated_at, a.name AS program_name FROM affiliate_products p JOIN affiliate_programs a ON a.id = p.affiliate_program_id WHERE p.status IN ('ready', 'approved') AND a.status = 'approved' AND LOWER(a.name) LIKE '%awin%' AND p.affiliate_url LIKE 'https://%' AND p.product_url LIKE 'https://%' AND p.commission_rate IS NOT NULL AND p.commission_rate > 0 AND p.commission_rate <= 100 AND p.commission_source_url LIKE 'https://%' AND EXISTS (SELECT 1 FROM activity_log v WHERE v.event = 'awin_product_commission_verified' AND json_valid(v.details) AND json_extract(v.details, '$.product_id') = p.id AND CAST(json_extract(v.details, '$.commission_rate') AS REAL) = p.commission_rate AND v.created_at >= ? AND v.created_at <= ?)"
+          ).bind(commissionVerificationCutoff, now).all();
           const rankedProducts = (eligibleRows.results || []).map(candidate => {
             const notes = String(candidate.notes || "");
             const priceMatch = notes.match(/Preço observado:\s*([0-9]+(?:[.,][0-9]{1,2})?)/i);
