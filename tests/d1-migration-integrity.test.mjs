@@ -51,3 +51,27 @@ test("every table reported by the Worker health endpoint is defined by a D1 migr
     assert.ok(createdTables.has(table), `health endpoint checks ${table}, but no migration creates it`);
   }
 });
+
+test("scheduled automation runs in the cloud on a five-minute cadence", () => {
+  const worker = fs.readFileSync(workerPath, "utf8");
+  const config = fs.readFileSync(path.join(process.cwd(), "worker", "wrangler.toml"), "utf8");
+  assert.match(config, /crons\s*=\s*\[\s*["']\*\/5 \* \* \* \*["']\s*\]/, "Worker must retain its five-minute Cloudflare Cron trigger");
+  assert.match(worker, /async scheduled\(event, env, ctx\)/, "Worker must expose the scheduled handler");
+  assert.match(worker, /ctx\.waitUntil\(/, "scheduled work must be kept alive by the Cloudflare execution context");
+});
+
+test("autonomous task execution keeps human-approval tasks out of the worker queue", () => {
+  const worker = fs.readFileSync(workerPath, "utf8");
+  assert.match(worker, /status = 'queued' AND requires_approval = 0/, "only tasks without a human approval requirement may be claimed");
+  assert.match(worker, /status = 'queued' AND requires_approval = 1/, "approval-required tasks must be routed for review");
+  assert.match(worker, /attempts < 2/, "automatic task retries must have a finite limit");
+  assert.match(worker, /attempts >= 2/, "exhausted retries must be stopped rather than loop forever");
+});
+
+test("affiliate content is drafted only from approved programs and verified commission evidence", () => {
+  const worker = fs.readFileSync(workerPath, "utf8");
+  assert.match(worker, /a\.status = 'approved'/, "affiliate program must be approved before campaign drafting");
+  assert.match(worker, /awin_product_commission_verified/, "commission evidence must be explicitly verified");
+  assert.match(worker, /commission_rate > 0 AND p\.commission_rate <= 100/, "commission rate must be within a valid percentage range");
+  assert.match(worker, /status = 'draft'/, "generated affiliate content must remain a draft until publication permissions are configured");
+});
