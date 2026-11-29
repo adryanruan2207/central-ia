@@ -73,5 +73,5 @@ test("affiliate content is drafted only from approved programs and verified comm
   assert.match(worker, /a\.status = 'approved'/, "affiliate program must be approved before campaign drafting");
   assert.match(worker, /awin_product_commission_verified/, "commission evidence must be explicitly verified");
   assert.match(worker, /commission_rate > 0 AND p\.commission_rate <= 100/, "commission rate must be within a valid percentage range");
-  assert.match(worker, /status = 'draft'/, "generated affiliate content must remain a draft until publication permissions are configured");
+  assert.match(worker, /NULL, 'draft', \?/, "generated affiliate content must be inserted as a draft, not published automatically");
 });
