@@ -75,3 +75,31 @@ test("affiliate content is drafted only from approved programs and verified comm
   assert.match(worker, /commission_rate > 0 AND p\.commission_rate <= 100/, "commission rate must be within a valid percentage range");
   assert.match(worker, /NULL, 'draft', \?/, "generated affiliate content must be inserted as a draft, not published automatically");
 });
+
+test("task claiming is atomic and excludes tasks requiring human approval", () => {
+  const worker = fs.readFileSync(workerPath, "utf8");
+  assert.match(worker, /SELECT id, title, task_type FROM tasks WHERE status = 'queued' AND requires_approval = 0 ORDER BY created_at ASC LIMIT 1/);
+  assert.match(worker, /UPDATE tasks SET status = 'processing', updated_at = \? WHERE id = \? AND status = 'queued' AND requires_approval = 0/);
+  assert.match(worker, /claimed\.meta\.changes !== 1/, "a task is processed only when this invocation wins the atomic claim");
+  assert.match(worker, /UPDATE tasks SET status = 'needs_review', updated_at = \? WHERE status = 'queued' AND requires_approval = 1/);
+});
+
+test("automatic task recovery is bounded and never retries approval-required tasks", () => {
+  const worker = fs.readFileSync(workerPath, "utf8");
+  const recoveryStart = worker.indexOf("const staleRetry = await env.DB.prepare(");
+  const recoveryEnd = worker.indexOf("const terminalFailures =", recoveryStart);
+  assert.ok(recoveryStart >= 0 && recoveryEnd > recoveryStart, "scheduled task recovery logic must exist");
+  const recovery = worker.slice(recoveryStart, recoveryEnd);
+  assert.match(recovery, /attempts < 2/g);
+  assert.match(recovery, /attempts >= 2/);
+  assert.doesNotMatch(recovery, /requires_approval\s*=\s*1/, "approval-required tasks must never be auto-retried");
+  assert.match(recovery, /status = 'failed'/, "exhausted tasks must stop instead of retrying forever");
+});
+
+test("automatically generated affiliate posts are saved as drafts, never published by the cron", () => {
+  const worker = fs.readFileSync(workerPath, "utf8");
+  assert.match(worker, /INSERT INTO publication_queue\(id, channel, title, content, affiliate_url, scheduled_at, status, created_at, updated_at\) SELECT/);
+  assert.match(worker, /NULL, 'draft', \?/);
+  assert.match(worker, /awin_product_commission_verified/);
+  assert.match(worker, /a\.status = 'approved'/);
+});
