@@ -778,6 +778,7 @@ body.show-chat .intro{display:flex!important}
 <p>Crie conteúdos e organize publicações para vários perfis e canais: Instagram, Facebook, TikTok, YouTube, Pinterest, X, LinkedIn, blog e site. Os perfis de divulgação de links de afiliados e as lojas em marketplaces são operações distintas e devem ser cadastrados nos respectivos painéis. Nesta etapa, a fila é interna: nenhuma publicação é enviada às redes até conectarmos e autorizarmos a API oficial de cada canal.</p>
 <form id="publication-form" style="display:grid;gap:10px;margin-top:14px">
 <label for="publication-channel">Canal de destino</label><select id="publication-channel" required style="padding:12px;border-radius:10px;background:#202020;border:1px solid #555;color:#fff"><option value="instagram">Instagram</option><option value="facebook">Facebook</option><option value="youtube">YouTube</option><option value="tiktok">TikTok</option><option value="x">X</option><option value="pinterest">Pinterest</option><option value="linkedin">LinkedIn</option><option value="blog">Blog / site</option><option value="other">Outro</option></select>
+<label for="publication-account">Perfil comercial vinculado (opcional)</label><select id="publication-account" style="padding:12px;border-radius:10px;background:#202020;border:1px solid #555;color:#fff"><option value="">Sem perfil vinculado</option></select><small>Escolha a conta cadastrada que representa este conteúdo. Isso organiza o trabalho, mas não conecta nem publica nas redes.</small>
 <label for="publication-title">Título / assunto</label><input id="publication-title" maxlength="180" required placeholder="Ex.: 3 vantagens deste produto" style="padding:12px;border-radius:10px;background:#202020;border:1px solid #555;color:#fff">
 <label for="publication-content">Texto da publicação</label><textarea id="publication-content" maxlength="10000" rows="5" required placeholder="Escreva a legenda, roteiro ou descrição. Inclua informações verdadeiras e a identificação de conteúdo afiliado quando houver comissão." style="padding:12px;border-radius:10px;background:#202020;border:1px solid #555;color:#fff"></textarea>
 <label for="publication-link">Link de afiliado (opcional)</label><input id="publication-link" type="url" maxlength="1000" placeholder="https://..." style="padding:12px;border-radius:10px;background:#202020;border:1px solid #555;color:#fff">
@@ -1671,13 +1672,37 @@ const publicationForm=document.getElementById('publication-form');
 const publicationStatus=document.getElementById('publication-status');
 const publicationList=document.getElementById('publication-list');
 const publicationLabels={draft:'Rascunho',queued:'Na fila interna',needs_connection:'Aguardando conexão',published:'Publicado',failed:'Falhou',paused:'Pausado'};
+async function loadPublicationAccounts(){
+ const select=document.getElementById('publication-account');
+ if(!select||!sessionToken)return;
+ const previous=select.value;
+ try{
+  const response=await fetch('https://central-ia-worker.adryanruan2207.workers.dev/commerce/accounts',{headers:{'Authorization':'Bearer '+sessionToken},cache:'no-store'});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(data.error||'Não foi possível carregar perfis.');
+  select.replaceChildren();
+  const empty=document.createElement('option');empty.value='';empty.textContent='Sem perfil vinculado';select.append(empty);
+  for(const account of (Array.isArray(data.accounts)?data.accounts:[])){
+   const option=document.createElement('option');option.value=account.id;
+   const label=account.account_label||account.platform_name||account.platform_id;
+   const model=account.business_model==='affiliate'?'Afiliado':account.business_model==='seller'?'Vendedor':account.business_model==='dropshipping'?'Dropshipping':account.business_model;
+   option.textContent=label+' · '+model+' · '+account.region;
+   select.append(option);
+  }
+  if(previous&&[...select.options].some(option=>option.value===previous))select.value=previous;
+ }catch(error){
+  select.replaceChildren();
+  const option=document.createElement('option');option.value='';option.textContent='Perfis indisponíveis — tente atualizar';select.append(option);
+  publicationStatus.textContent=error.message||'Não foi possível carregar perfis.';
+ }
+}
 function renderPublications(items){
  publicationList.replaceChildren();
  if(!items.length){const empty=document.createElement('p');empty.textContent='Nenhum conteúdo salvo ainda.';publicationList.append(empty);return;}
  for(const item of items){
   const card=document.createElement('article');card.style.cssText='padding:13px;border:1px solid #454545;border-radius:12px;background:#292929';
   const heading=document.createElement('b');heading.textContent=item.title;card.append(heading);
-  const meta=document.createElement('p');meta.style.cssText='font-size:.82rem;color:#bbb!important;margin:5px 0';meta.textContent=(item.channel||'Canal')+' • '+(publicationLabels[item.status]||item.status)+(item.scheduled_at?' • '+new Date(item.scheduled_at).toLocaleString('pt-BR'):'');card.append(meta);
+  const meta=document.createElement('p');meta.style.cssText='font-size:.82rem;color:#bbb!important;margin:5px 0';meta.textContent=(item.channel||'Canal')+' • '+(publicationLabels[item.status]||item.status)+(item.commerce_account_label?' • Perfil: '+item.commerce_account_label:'')+(item.scheduled_at?' • '+new Date(item.scheduled_at).toLocaleString('pt-BR'):'');card.append(meta);
   const body=document.createElement('p');body.style.cssText='white-space:pre-wrap;font-size:.88rem;color:#eee!important;margin:8px 0';body.textContent=item.content;card.append(body);
   if(item.affiliate_url){const link=document.createElement('a');link.href=item.affiliate_url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Abrir link associado';card.append(link);}
   if(item.last_error){const error=document.createElement('p');error.textContent='Detalhe: '+item.last_error;error.style.color='#ffaaaa';card.append(error);}
@@ -1692,13 +1717,13 @@ function renderPublications(items){
 async function loadPublications(){
  if(!sessionToken){publicationStatus.textContent='Entre para consultar seus conteúdos.';return;}
  publicationStatus.textContent='Carregando conteúdos…';
- try{const response=await fetch('https://central-ia-worker.adryanruan2207.workers.dev/publications',{headers:{'Authorization':'Bearer '+sessionToken}});const data=await response.json().catch(()=>({}));if(!response.ok)throw Error(data.error||'Não foi possível carregar conteúdos.');renderPublications(Array.isArray(data.publications)?data.publications:[]);publicationStatus.textContent='Conteúdos atualizados. A fila ainda não envia publicações externas.';}
+ try{const response=await fetch('https://central-ia-worker.adryanruan2207.workers.dev/publications',{headers:{'Authorization':'Bearer '+sessionToken}});const data=await response.json().catch(()=>({}));if(!response.ok)throw Error(data.error||'Não foi possível carregar conteúdos.');renderPublications(Array.isArray(data.publications)?data.publications:[]);await loadPublicationAccounts();publicationStatus.textContent=data.account_association_ready===false?'Conteúdos atualizados. A associação de perfis aguarda a migração do banco. A fila não envia publicações externas.':'Conteúdos atualizados. A fila ainda não envia publicações externas.';}
  catch(error){publicationStatus.textContent=error.message;}
 }
 publicationForm?.addEventListener('submit',async event=>{
  event.preventDefault();if(!sessionToken){publicationStatus.textContent='Entre novamente para salvar.';return;}
  const schedule=document.getElementById('publication-schedule').value;
- const payload={channel:document.getElementById('publication-channel').value,title:document.getElementById('publication-title').value.trim(),content:document.getElementById('publication-content').value.trim(),affiliate_url:document.getElementById('publication-link').value.trim(),scheduled_at:schedule?new Date(schedule).toISOString():null};
+ const payload={channel:document.getElementById('publication-channel').value,title:document.getElementById('publication-title').value.trim(),content:document.getElementById('publication-content').value.trim(),affiliate_url:document.getElementById('publication-link').value.trim(),scheduled_at:schedule?new Date(schedule).toISOString():null,commerce_account_id:document.getElementById('publication-account')?.value||null};
  const submit=document.getElementById('publication-submit');submit.disabled=true;publicationStatus.textContent='Salvando conteúdo na nuvem…';
  try{const response=await fetch('https://central-ia-worker.adryanruan2207.workers.dev/publications',{method:'POST',headers:{'Authorization':'Bearer '+sessionToken,'Content-Type':'application/json'},body:JSON.stringify(payload)});const data=await response.json().catch(()=>({}));if(!response.ok)throw Error(data.error||'Não foi possível salvar.');publicationForm.reset();publicationStatus.textContent=data.message||'Conteúdo salvo.';await loadPublications();}
  catch(error){publicationStatus.textContent=error.message;}finally{submit.disabled=false;}
