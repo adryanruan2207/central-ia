@@ -816,6 +816,12 @@ body.show-chat .intro{display:flex!important}
 </div>
 <p id="affiliate-status" role="status" aria-live="polite"></p>
 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:14px"><b>Produtos cadastrados</b><small>Atualização automática</small></div>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:14px">
+<label for="affiliate-filter-search" style="font-size:.85rem">Buscar produto<input id="affiliate-filter-search" type="search" placeholder="Nome ou observação" style="display:block;width:100%;margin-top:5px;padding:10px;border-radius:9px;background:#202020;border:1px solid #555;color:#fff"></label>
+<label for="affiliate-filter-marketplace" style="font-size:.85rem">Filtrar plataforma<select id="affiliate-filter-marketplace" style="display:block;width:100%;margin-top:5px;padding:10px;border-radius:9px;background:#202020;border:1px solid #555;color:#fff"><option value="">Todas as plataformas</option></select></label>
+<label for="affiliate-filter-status" style="font-size:.85rem">Filtrar situação<select id="affiliate-filter-status" style="display:block;width:100%;margin-top:5px;padding:10px;border-radius:9px;background:#202020;border:1px solid #555;color:#fff"><option value="">Todas as situações</option></select></label>
+</div>
+<p id="affiliate-filter-count" role="status" aria-live="polite" style="font-size:.82rem;color:#bbb!important;margin:7px 0"></p>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><button id="affiliate-analyze-shortlist" type="button" class="secondary">🧠 Analisar seleção automaticamente</button><button id="affiliate-check-readiness" type="button" class="secondary">🔗 Verificar links e prontidão de anúncios</button></div>
 <p id="affiliate-shortlist-status" role="status" aria-live="polite"></p>
 <div id="affiliate-shortlist-results" style="display:grid;gap:10px;margin-top:10px"></div>
@@ -1792,10 +1798,30 @@ evaluateForm?.addEventListener('submit',async event=>{
 const affiliateForm=document.getElementById('affiliate-form');
 const affiliateStatus=document.getElementById('affiliate-status');
 const affiliateList=document.getElementById('affiliate-list');
-function renderAffiliateProducts(products){
+const affiliateFilterSearch=document.getElementById('affiliate-filter-search');
+const affiliateFilterMarketplace=document.getElementById('affiliate-filter-marketplace');
+const affiliateFilterStatus=document.getElementById('affiliate-filter-status');
+const affiliateFilterCount=document.getElementById('affiliate-filter-count');
+let affiliateProductsCache=[];
+function refreshAffiliateFilterOptions(select,values,emptyLabel){
+ const current=select.value;
+ select.replaceChildren();
+ const all=document.createElement('option');all.value='';all.textContent=emptyLabel;select.append(all);
+ for(const value of values){const option=document.createElement('option');option.value=value;option.textContent=value;select.append(option);}
+ if(values.includes(current))select.value=current;
+}
+function applyAffiliateProductFilters(){
+ const query=(affiliateFilterSearch?.value||'').trim().toLocaleLowerCase('pt-BR');
+ const marketplace=affiliateFilterMarketplace?.value||'';
+ const status=affiliateFilterStatus?.value||'';
+ const filtered=affiliateProductsCache.filter(product=>{
+  const searchable=[product.name,product.marketplace,product.status,product.notes].join(' ').toLocaleLowerCase('pt-BR');
+  return (!query||searchable.includes(query))&&(!marketplace||product.marketplace===marketplace)&&(!status||product.status===status);
+ });
  affiliateList.replaceChildren();
- if(!products.length){const empty=document.createElement('p');empty.textContent='Nenhuma oportunidade cadastrada ainda.';affiliateList.append(empty);return;}
- for(const product of products){
+ if(affiliateFilterCount)affiliateFilterCount.textContent=filtered.length+' de '+affiliateProductsCache.length+' produtos exibidos';
+ if(!filtered.length){const empty=document.createElement('p');empty.textContent=affiliateProductsCache.length?'Nenhum produto corresponde aos filtros.':'Nenhuma oportunidade cadastrada ainda.';affiliateList.append(empty);return;}
+ for(const product of filtered){
   const card=document.createElement('article');card.style.cssText='padding:13px;border:1px solid #454545;border-radius:12px;background:#292929';
   const name=document.createElement('b');name.textContent=product.name;card.append(name);
   const meta=document.createElement('p');meta.style.cssText='font-size:.82rem;color:#bbb!important;margin:5px 0';meta.textContent=product.marketplace+' • '+(product.commission_rate===null?'Comissão não informada':product.commission_rate+'%')+' • '+product.status;card.append(meta);
@@ -1804,6 +1830,15 @@ function renderAffiliateProducts(products){
   affiliateList.append(card);
  }
 }
+function renderAffiliateProducts(products){
+ affiliateProductsCache=Array.isArray(products)?products:[];
+ refreshAffiliateFilterOptions(affiliateFilterMarketplace,[...new Set(affiliateProductsCache.map(item=>item.marketplace).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR')),'Todas as plataformas');
+ refreshAffiliateFilterOptions(affiliateFilterStatus,[...new Set(affiliateProductsCache.map(item=>item.status).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR')),'Todas as situações');
+ applyAffiliateProductFilters();
+}
+affiliateFilterSearch?.addEventListener('input',applyAffiliateProductFilters);
+affiliateFilterMarketplace?.addEventListener('change',applyAffiliateProductFilters);
+affiliateFilterStatus?.addEventListener('change',applyAffiliateProductFilters);
 async function analyzeAffiliateShortlist(){
  const token=localStorage.getItem('central_ia_session_v1');
  const status=document.getElementById('affiliate-shortlist-status');
