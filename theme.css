@@ -231,3 +231,92 @@ footer.wrap {
   .dashboard-chart { height:350px !important; }
   .dashboard-ticker { min-height:180px !important; }
 }
+
+
+/* Ajustes de organização do painel principal — novembro/2026 */
+#home-dashboard {
+  max-width:1120px !important;
+  margin:0 auto !important;
+  padding-bottom:24px;
+}
+.dashboard-title {
+  align-items:center !important;
+  margin:10px 0 22px !important;
+}
+.dashboard-title > div { min-width:0; }
+.dashboard-title p { max-width:620px; line-height:1.5; }
+.market-kpis {
+  grid-template-columns:repeat(3,minmax(0,1fr)) !important;
+  gap:14px !important;
+}
+.market-kpi {
+  min-width:0;
+  min-height:116px;
+  display:flex;
+  flex-direction:column;
+  justify-content:center;
+}
+.market-kpi strong {
+  overflow-wrap:anywhere;
+  line-height:1.25;
+}
+.dashboard-panel {
+  padding:18px !important;
+  margin:0 0 16px !important;
+}
+.dashboard-panel-head {
+  min-height:28px;
+}
+#resource-panel .resource-section { margin:24px 0 !important; }
+#resource-panel .resource-section > h3 {
+  margin:0 0 12px !important;
+  padding:0 0 10px !important;
+  font-size:1rem !important;
+  letter-spacing:.01em;
+}
+#resource-panel .cards { align-items:stretch; gap:14px !important; }
+#resource-panel .card {
+  display:flex;
+  flex-direction:column;
+  align-items:flex-start;
+  min-height:150px !important;
+  gap:8px;
+}
+#resource-panel .card h3 { line-height:1.4; }
+#resource-panel .card p { line-height:1.55; }
+#resource-panel .card small {
+  margin-top:auto !important;
+  padding:5px 9px;
+  border:1px solid #496c35;
+  border-radius:999px;
+  background:#1c3218;
+  color:#d1f89e !important;
+  font-size:.68rem !important;
+  letter-spacing:.035em;
+}
+#resource-panel .panel-head {
+  position:sticky;
+  top:-22px;
+  z-index:2;
+  padding:8px 0 14px;
+  background:#111a13;
+  border-bottom:1px solid #29392b;
+}
+#resource-panel .panel-head button { flex-shrink:0; }
+@media(max-width:760px) {
+  #home-dashboard { padding-bottom:18px; }
+  .dashboard-title { align-items:flex-start !important; }
+  .market-kpis { grid-template-columns:1fr !important; }
+  .market-kpi { min-height:94px; }
+  .dashboard-panel { padding:13px !important; }
+  .dashboard-chart { height:340px !important; }
+  #resource-panel { padding:8px !important; }
+  #resource-panel .panel-inner { padding:14px !important; }
+  #resource-panel .panel-head {
+    top:-14px;
+    gap:8px;
+  }
+  #resource-panel .panel-head h2 { font-size:1.12rem !important; }
+  #resource-panel .cards { grid-template-columns:1fr !important; }
+  #resource-panel .card { min-height:125px !important; }
+}
