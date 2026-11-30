@@ -849,11 +849,11 @@ const attachMenu=document.getElementById('attach-menu');
 const attachMenuButton=document.getElementById('attach-menu-button');
 const thinkingOption=document.getElementById('thinking-menu-option');
 const attachmentNote=document.getElementById('attachment-note');
-let thinkingMore=false;
+window.centralThinkingMore=false;
 attachMenuButton.addEventListener('click',()=>{attachMenu.hidden=!attachMenu.hidden;attachMenuButton.setAttribute('aria-expanded',String(!attachMenu.hidden));});attachMenuButton.dataset.centralMenuBound='1';
 document.addEventListener('click',e=>{if(!attachMenu.contains(e.target)&&e.target!==attachMenuButton){attachMenu.hidden=true;attachMenuButton.setAttribute('aria-expanded','false');}});
  
-attachMenu.addEventListener('click',e=>{const action=e.target.closest('button[data-attach]')?.dataset.attach;if(!action)return;attachMenu.hidden=true;attachMenuButton.setAttribute('aria-expanded','false');if(action==='camera')cameraImage.click();if(action==='photos')chatImage.click();if(action==='files')generalFile.click();if(action==='plugins'){attachmentNote.textContent='Plugins e integrações ainda não estão conectados à CENTRAL IA. Esta opção ficará disponível quando os conectores forem configurados.';}if(action==='thinking'){thinkingMore=!thinkingMore;thinkingOption.textContent='🧠 Pensar mais: '+(thinkingMore?'ativado':'desativado');attachmentNote.textContent=thinkingMore?'Modo Pensar mais ativado: a mensagem receberá uma orientação extra para resposta cuidadosa. Não é um modelo de raciocínio separado.':'Modo Pensar mais desativado.';}});attachMenu.dataset.centralActionsBound='1';
+attachMenu.addEventListener('click',e=>{const action=e.target.closest('button[data-attach]')?.dataset.attach;if(!action)return;attachMenu.hidden=true;attachMenuButton.setAttribute('aria-expanded','false');if(action==='camera')cameraImage.click();if(action==='photos')chatImage.click();if(action==='files')generalFile.click();if(action==='plugins'){attachmentNote.textContent='Plugins e integrações ainda não estão conectados à CENTRAL IA. Esta opção ficará disponível quando os conectores forem configurados.';}if(action==='thinking'){window.centralThinkingMore=!window.centralThinkingMore;thinkingOption.textContent='🧠 Pensar mais: '+(window.centralThinkingMore?'ativado':'desativado');attachmentNote.textContent=window.centralThinkingMore?'Modo Pensar mais ativado: a mensagem receberá uma orientação extra para resposta cuidadosa. Não é um modelo de raciocínio separado.':'Modo Pensar mais desativado.';}});attachMenu.dataset.centralActionsBound='1';
 
 const imagePreview=document.getElementById('image-preview');
 const chatImagePreview=document.getElementById('chat-image-preview');
@@ -947,7 +947,7 @@ async function sendChatMessage(){
  addChatLine('Você',message||(image?'[Imagem enviada para análise]':''));
  chatMessage.value='';
  try{
-  const outgoingMessage=(thinkingMore?'Responda no modo de reflexão aprofundada: analise cuidadosamente, confira os passos e explique as incertezas. ':'')+message;
+  const outgoingMessage=(window.centralThinkingMore?'Responda no modo de reflexão aprofundada: analise cuidadosamente, confira os passos e explique as incertezas. ':'')+message;
   const context=[...chatHistory,{role:'user',content:outgoingMessage}].slice(-12);
   const response=await fetch('https://central-ia-worker.adryanruan2207.workers.dev/ai/chat',{method:'POST',headers:{'Authorization':'Bearer '+sessionToken,'Content-Type':'application/json'},body:JSON.stringify({message:outgoingMessage,messages:context.slice(0,-1),image:image||undefined})});
   const data=await response.json().catch(()=>({error:'Resposta inválida do servidor'}));
@@ -2064,7 +2064,7 @@ document.getElementById('copy-diagnostic')?.addEventListener('click',async()=>{
  const note=$('attachment-note'), status=$('chat-status'), input=$('chat-message'), send=$('send-chat'), log=$('chat-log');
  const tokenKey='central_ia_session_v1';
  const apiBase='https://central-ia-worker.adryanruan2207.workers.dev';
- let busy=false, thinking=false;
+ let busy=false;
  const authHeaders=token=>({'Authorization':'Bearer '+token,'Content-Type':'application/json'});
  function drawMessage(role,content){
   const line=document.createElement('div');
@@ -2101,7 +2101,7 @@ document.getElementById('copy-diagnostic')?.addEventListener('click',async()=>{
   menu.addEventListener('click',e=>{
    const action=e.target.closest('button[data-attach]')?.dataset.attach;if(!action)return;
    menu.hidden=true;menuButton.setAttribute('aria-expanded','false');
-   if(action==='thinking'){thinking=!thinking;const option=$('thinking-menu-option');if(option)option.textContent='🧠 Pensar mais: '+(thinking?'ativado':'desativado');if(note)note.textContent=thinking?'Modo de reflexão aprofundada ativado.':'Modo de reflexão aprofundada desativado.';}
+   if(action==='thinking'){window.centralThinkingMore=!window.centralThinkingMore;const option=$('thinking-menu-option');if(option)option.textContent='🧠 Pensar mais: '+(window.centralThinkingMore?'ativado':'desativado');if(note)note.textContent=window.centralThinkingMore?'Modo de reflexão aprofundada ativado.':'Modo de reflexão aprofundada desativado.';}
    else if(action==='plugins'){if(note)note.textContent='As integrações ainda não estão conectadas à CENTRAL IA.';}
    else {const target=$(action==='camera'?'camera-image':action==='photos'?'chat-image':'general-file');target?.click();}
   });
@@ -2117,7 +2117,7 @@ document.getElementById('copy-diagnostic')?.addEventListener('click',async()=>{
   conversationHistory=context;
   await saveMessage('user',message,token);
   try{
-   const response=await fetch('https://central-ia-worker.adryanruan2207.workers.dev/ai/chat',{method:'POST',headers:{'Authorization':'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({message:(thinking?'Responda com reflexão aprofundada: ':'')+message,messages:context.slice(0,-1)})});
+   const response=await fetch('https://central-ia-worker.adryanruan2207.workers.dev/ai/chat',{method:'POST',headers:{'Authorization':'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({message:(window.centralThinkingMore?'Responda no modo de reflexão aprofundada: analise cuidadosamente, confira os passos e explique as incertezas. ':'')+message,messages:context.slice(0,-1)})});
    const data=await response.json().catch(()=>({}));
    if(response.status===401){localStorage.removeItem(tokenKey);throw Error('Sua sessão expirou. Atualize a página e entre novamente.');}
    if(!response.ok)throw Error(data.error||('O servidor respondeu com erro HTTP '+response.status+'.'));
