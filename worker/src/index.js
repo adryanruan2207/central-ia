@@ -2409,10 +2409,20 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
   }
 
   if (url.pathname === "/publications" && request.method === "GET") {
-    const result = await env.DB.prepare(
-      "SELECT id, channel, title, content, affiliate_url, scheduled_at, status, external_post_id, published_at, last_error, created_at, updated_at FROM publication_queue ORDER BY COALESCE(scheduled_at, created_at) DESC LIMIT 100"
-    ).all();
-    return json({ publications: result.results || [] });
+    let accountColumnReady = true;
+    try {
+      await env.DB.prepare("SELECT commerce_account_id FROM publication_queue LIMIT 0").all();
+    } catch {
+      accountColumnReady = false;
+    }
+    const result = accountColumnReady
+      ? await env.DB.prepare(
+          "SELECT pq.id, pq.channel, pq.title, pq.content, pq.affiliate_url, pq.scheduled_at, pq.status, pq.external_post_id, pq.published_at, pq.last_error, pq.created_at, pq.updated_at, pq.commerce_account_id, COALESCE(NULLIF(ca.account_label, ''), ca.platform_name) AS commerce_account_label, ca.business_model AS commerce_account_model FROM publication_queue pq LEFT JOIN commerce_accounts ca ON ca.id = pq.commerce_account_id ORDER BY COALESCE(pq.scheduled_at, pq.created_at) DESC LIMIT 100"
+        ).all()
+      : await env.DB.prepare(
+          "SELECT id, channel, title, content, affiliate_url, scheduled_at, status, external_post_id, published_at, last_error, created_at, updated_at, NULL AS commerce_account_id, NULL AS commerce_account_label, NULL AS commerce_account_model FROM publication_queue ORDER BY COALESCE(scheduled_at, created_at) DESC LIMIT 100"
+        ).all();
+    return json({ publications: result.results || [], account_association_ready: accountColumnReady });
   }
 
   if (url.pathname === "/publications" && request.method === "POST") {
@@ -2423,6 +2433,10 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
     const content = typeof body.content === "string" ? body.content.trim() : "";
     const affiliateUrl = typeof body.affiliate_url === "string" ? body.affiliate_url.trim().slice(0, 1000) : "";
     const scheduledAt = typeof body.scheduled_at === "string" ? body.scheduled_at.trim() : "";
+    const commerceAccountId = typeof body.commerce_account_id === "string" ? body.commerce_account_id.trim().slice(0, 100) : "";
+    if (body.commerce_account_id != null && typeof body.commerce_account_id !== "string") {
+      return json({ error: "Perfil comercial inválido." }, 400);
+    }
     const allowedChannels = ["instagram", "facebook", "youtube", "tiktok", "x", "pinterest", "linkedin", "blog", "other"];
     if (!allowedChannels.includes(channel)) return json({ error: "Canal inválido." }, 400);
     if (!title || !content) return json({ error: "Informe o título e o conteúdo da publicação." }, 400);
@@ -2439,9 +2453,26 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
       if (!Number.isFinite(date.getTime())) return json({ error: "Data e horário inválidos." }, 400);
       normalizedSchedule = date.toISOString();
     }
-    const existing = await env.DB.prepare(
-      "SELECT id, status FROM publication_queue WHERE channel = ? AND title = ? AND content = ? AND affiliate_url IS ? AND scheduled_at IS ? AND status IN ('draft', 'queued', 'paused', 'needs_connection') ORDER BY created_at DESC LIMIT 1"
-    ).bind(channel, title, content, affiliateUrl || null, normalizedSchedule).first();
+    let accountColumnReady = true;
+    try {
+      await env.DB.prepare("SELECT commerce_account_id FROM publication_queue LIMIT 0").all();
+    } catch {
+      accountColumnReady = false;
+    }
+    if (commerceAccountId && !accountColumnReady) {
+      return json({ error: "A associação de perfis ainda aguarda a atualização do banco. O conteúdo não foi salvo; tente novamente após a migração autorizada." }, 503);
+    }
+    if (commerceAccountId) {
+      const account = await env.DB.prepare("SELECT id FROM commerce_accounts WHERE id = ?").bind(commerceAccountId).first();
+      if (!account) return json({ error: "O perfil comercial selecionado não existe. Atualize a lista e tente novamente." }, 404);
+    }
+    const existing = accountColumnReady
+      ? await env.DB.prepare(
+          "SELECT id, status FROM publication_queue WHERE channel = ? AND title = ? AND content = ? AND affiliate_url IS ? AND scheduled_at IS ? AND commerce_account_id IS ? AND status IN ('draft', 'queued', 'paused', 'needs_connection') ORDER BY created_at DESC LIMIT 1"
+        ).bind(channel, title, content, affiliateUrl || null, normalizedSchedule, commerceAccountId || null).first()
+      : await env.DB.prepare(
+          "SELECT id, status FROM publication_queue WHERE channel = ? AND title = ? AND content = ? AND affiliate_url IS ? AND scheduled_at IS ? AND status IN ('draft', 'queued', 'paused', 'needs_connection') ORDER BY created_at DESC LIMIT 1"
+        ).bind(channel, title, content, affiliateUrl || null, normalizedSchedule).first();
     if (existing) {
       return json({
         id: existing.id,
@@ -2453,11 +2484,17 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
     const status = normalizedSchedule ? "queued" : "draft";
-    await env.DB.prepare(
-      "INSERT INTO publication_queue(id, channel, title, content, affiliate_url, scheduled_at, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
-    ).bind(id, channel, title, content, affiliateUrl || null, normalizedSchedule, status, now, now).run();
-    await record(env, "publication_draft_created", JSON.stringify({ id, channel, status }));
-    return json({ id, status, message: status === "queued" ? "Conteúdo agendado na fila interna. A publicação externa depende da conexão oficial do canal." : "Rascunho salvo na CENTRAL IA." }, 201);
+    if (accountColumnReady) {
+      await env.DB.prepare(
+        "INSERT INTO publication_queue(id, channel, title, content, affiliate_url, scheduled_at, commerce_account_id, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      ).bind(id, channel, title, content, affiliateUrl || null, normalizedSchedule, commerceAccountId || null, status, now, now).run();
+    } else {
+      await env.DB.prepare(
+        "INSERT INTO publication_queue(id, channel, title, content, affiliate_url, scheduled_at, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      ).bind(id, channel, title, content, affiliateUrl || null, normalizedSchedule, status, now, now).run();
+    }
+    await record(env, "publication_draft_created", JSON.stringify({ id, channel, status, commerce_account_id: commerceAccountId || null }));
+    return json({ id, status, commerce_account_id: commerceAccountId || null, message: status === "queued" ? "Conteúdo agendado na fila interna. A publicação externa depende da conexão oficial do canal." : "Rascunho salvo na CENTRAL IA." }, 201);
   }
 
   if (url.pathname.startsWith("/publications/") && url.pathname.endsWith("/status") && request.method === "POST") {
