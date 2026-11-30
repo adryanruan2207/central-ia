@@ -2150,7 +2150,7 @@ document.getElementById('copy-diagnostic')?.addEventListener('click',async()=>{
  const topMenu=document.getElementById('top-more-menu');
  if(topButton&&topMenu){
   topButton.addEventListener('click',e=>{e.stopPropagation();topMenu.hidden=!topMenu.hidden;topButton.setAttribute('aria-expanded',String(!topMenu.hidden));});
-  topMenu.addEventListener('click',e=>{e.stopPropagation();const action=e.target.closest('[data-top-action]')?.dataset.topAction;if(!action)return;topMenu.hidden=true;topButton.setAttribute('aria-expanded','false');
+  topMenu.addEventListener('click',async e=>{e.stopPropagation();const action=e.target.closest('[data-top-action]')?.dataset.topAction;if(!action)return;topMenu.hidden=true;topButton.setAttribute('aria-expanded','false');
    if(action==='new'){const token=localStorage.getItem('central_ia_session_v1');const status=document.getElementById('chat-status');try{if(token){const response=await fetch('https://central-ia-worker.adryanruan2207.workers.dev/chat/history',{method:'DELETE',headers:{'Authorization':'Bearer '+token}});if(!response.ok)throw Error('Falha ao limpar histórico salvo.');}document.getElementById('chat-log')?.replaceChildren();window.dispatchEvent(new CustomEvent('central-ia-new-conversation'));if(status)status.textContent='Nova conversa iniciada.';const input=document.getElementById('chat-message');if(input){input.value='';input.focus();}}catch(error){if(status)status.textContent='Não foi possível iniciar uma nova conversa: '+(error.message||'falha de conexão');}}
    if(action==='resources'){document.getElementById('resource-panel')?.classList.add('open');}
    if(action==='logout'){localStorage.removeItem('central_ia_session_v1');location.reload();}
