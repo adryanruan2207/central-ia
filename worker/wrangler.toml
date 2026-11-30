@@ -9,6 +9,7 @@ enabled = true
 binding = "DB"
 database_name = "central-ia-db"
 database_id = "59f3056f-c6a2-4c95-9d1e-2ba9aad2091a"
+migrations_dir = "migrations"
 
 [triggers]
 crons = ["*/5 * * * *"]
