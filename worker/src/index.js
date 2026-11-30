@@ -362,7 +362,7 @@ async function handle(request, env) {
       try {
         await env.DB.prepare("SELECT 1 AS ok").first();
         database.ok = true;
-        const requiredTables = ["tasks","activity_log","affiliate_products","supplier_leads","affiliate_programs","publication_queue","chat_messages","notifications","system_health_checks","commerce_accounts"];
+        const requiredTables = ["tasks","activity_log","affiliate_products","supplier_leads","affiliate_programs","publication_queue","chat_messages","notifications","system_health_checks","commerce_accounts","advertiser_leads"];
         const checks = await Promise.all(requiredTables.map(async table => {
           try { await env.DB.prepare("SELECT 1 FROM " + table + " LIMIT 1").first(); return [table,true]; }
           catch { return [table,false]; }
@@ -1687,6 +1687,60 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
       suppliers: result.results || [],
       notice: "Leads encontrados em fontes públicas. Não são fornecedores aprovados: valide identidade empresarial, amostras, qualidade, estoque, prazo, devoluções, integração, contrato e custos antes de vender."
     });
+  }
+
+  if (url.pathname === "/advertisers/leads" && request.method === "GET") {
+    const [rows, grouped] = await Promise.all([
+      env.DB.prepare("SELECT id, company_name, brand_name, contact_name, contact_email, contact_url, category, campaign_type, estimated_budget, status, source_url, notes, created_at, updated_at FROM advertiser_leads ORDER BY updated_at DESC LIMIT 200").all(),
+      env.DB.prepare("SELECT status, COUNT(*) AS total FROM advertiser_leads GROUP BY status").all()
+    ]);
+    const summary = Object.fromEntries((grouped.results || []).map(item => [item.status, Number(item.total || 0)]));
+    return json({ leads: rows.results || [], summary, notice: "CRM de prospecção: nenhum contato foi enviado, nenhuma parceria foi confirmada e nenhum contrato foi firmado automaticamente." });
+  }
+
+  if (url.pathname === "/advertisers/leads" && request.method === "POST") {
+    let body;
+    try { body = await request.json(); } catch { return json({ error: "JSON inválido." }, 400); }
+    const company = String(body.company_name || "").trim().slice(0, 140);
+    const brand = String(body.brand_name || "").trim().slice(0, 140);
+    const contact = String(body.contact_name || "").trim().slice(0, 120);
+    const email = String(body.contact_email || "").trim().slice(0, 180);
+    const contactUrl = String(body.contact_url || "").trim().slice(0, 500);
+    const category = String(body.category || "").trim().slice(0, 100);
+    const campaignType = String(body.campaign_type || "").trim().slice(0, 100);
+    const sourceUrl = String(body.source_url || "").trim().slice(0, 500);
+    const notes = String(body.notes || "").trim().slice(0, 2000);
+    const budgetValue = body.estimated_budget === "" || body.estimated_budget == null ? null : Number(body.estimated_budget);
+    const safeHttps = value => {
+      if (!value) return "";
+      try { const parsed = new URL(value); return parsed.protocol === "https:" ? parsed.toString().slice(0, 500) : null; }
+      catch { return null; }
+    };
+    const safeContactUrl = safeHttps(contactUrl), safeSourceUrl = safeHttps(sourceUrl);
+    if (!company && !brand) return json({ error: "Informe o nome da empresa ou da marca." }, 400);
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: "E-mail de contato inválido." }, 400);
+    if (safeContactUrl === null || safeSourceUrl === null) return json({ error: "Links de contato e fonte devem usar HTTPS." }, 400);
+    if (budgetValue !== null && (!Number.isFinite(budgetValue) || budgetValue < 0 || budgetValue > 1000000000)) return json({ error: "Orçamento estimado inválido." }, 400);
+    const id = crypto.randomUUID(), now = new Date().toISOString();
+    await env.DB.prepare("INSERT INTO advertiser_leads (id, company_name, brand_name, contact_name, contact_email, contact_url, category, campaign_type, estimated_budget, status, source_url, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'researching', ?, ?, ?, ?)")
+      .bind(id, company, brand, contact, email, safeContactUrl, category, campaignType, budgetValue, safeSourceUrl, notes, now, now).run();
+    await record(env, "advertiser_lead_created", JSON.stringify({ id, company_name: company, brand_name: brand, status: "researching" }));
+    return json({ id, status: "researching", message: "Oportunidade comercial registrada. Nenhuma mensagem foi enviada à empresa." }, 201);
+  }
+
+  if (url.pathname.startsWith("/advertisers/leads/") && url.pathname.endsWith("/status") && request.method === "POST") {
+    const parts = url.pathname.split("/");
+    const id = (parts[3] || "").slice(0, 80);
+    let body;
+    try { body = await request.json(); } catch { return json({ error: "JSON inválido." }, 400); }
+    const status = String(body.status || "");
+    const allowed = ["researching", "qualified", "proposal_ready", "proposal_sent", "negotiating", "contracted", "lost"];
+    if (!id || !allowed.includes(status)) return json({ error: "Etapa comercial inválida." }, 400);
+    const existing = await env.DB.prepare("SELECT id FROM advertiser_leads WHERE id = ?").bind(id).first();
+    if (!existing) return json({ error: "Oportunidade não encontrada." }, 404);
+    await env.DB.prepare("UPDATE advertiser_leads SET status = ?, updated_at = ? WHERE id = ?").bind(status, new Date().toISOString(), id).run();
+    await record(env, "advertiser_lead_status_changed", JSON.stringify({ id, status }));
+    return json({ id, status, message: "Etapa comercial atualizada. A mudança não envia mensagens nem firma contratos." });
   }
 
   if (url.pathname === "/commerce/accounts" && request.method === "GET") {
