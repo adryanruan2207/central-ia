@@ -33,9 +33,11 @@ jobs:
           assert config.get("name") == "central-ia-worker", "Worker name mismatch"
           assert config.get("main") == "src/index.js", "Worker entrypoint mismatch"
           assert config.get("compatibility_date") == "2026-11-19", "Compatibility date mismatch"
-          assert any(x.get("binding") == "DB" and x.get("database_name") == "central-ia-db" for x in config.get("d1_databases", [])), "D1 binding missing"
+          d1 = next((x for x in config.get("d1_databases", []) if x.get("binding") == "DB" and x.get("database_name") == "central-ia-db"), None)
+          assert d1, "D1 binding missing"
+          assert d1.get("migrations_dir") == "migrations", "D1 migrations directory missing"
           assert config.get("ai", {}).get("binding") == "AI", "Workers AI binding missing"
-          print("Wrangler TOML valid; required bindings present.")
+          print("Wrangler TOML valid; required bindings and D1 migrations directory present.")
           PY
 
       - name: Install Wrangler for validation
@@ -67,6 +69,10 @@ jobs:
         run: |
           test -n "$CLOUDFLARE_API_TOKEN" || (echo "Missing CLOUDFLARE_API_TOKEN repository secret" && exit 1)
           test -n "$CLOUDFLARE_ACCOUNT_ID" || (echo "Missing CLOUDFLARE_ACCOUNT_ID repository secret" && exit 1)
+
+      - name: Apply pending D1 migrations
+        working-directory: worker
+        run: wrangler d1 migrations apply central-ia-db --remote
 
       - name: Deploy Worker
         working-directory: worker
