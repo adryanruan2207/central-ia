@@ -827,6 +827,27 @@ body.show-chat .intro{display:flex!important}
 <div id="affiliate-shortlist-results" style="display:grid;gap:10px;margin-top:10px"></div>
 <div id="affiliate-list" style="display:grid;gap:10px;margin-top:12px"><p>Entre na CENTRAL IA para carregar as oportunidades.</p></div>
 </div></div>
+<div class="resource-section" id="advertiser-partnerships"><h3>🤝 Publicidade direta e parcerias com marcas</h3><div class="card">
+<p>Organize anunciantes, marcas e oportunidades de patrocínio da Mundo Útil. O cadastro não confirma parceria nem envia mensagens automaticamente.</p>
+<form id="advertiser-lead-form" style="display:grid;gap:9px;margin-top:14px">
+<label>Empresa / anunciante<input id="advertiser-company" maxlength="140" placeholder="Ex.: empresa ou agência" style="width:100%;padding:11px;border-radius:9px;background:#202020;border:1px solid #555;color:#fff"></label>
+<label>Marca<input id="advertiser-brand" maxlength="140" placeholder="Ex.: Nike" style="width:100%;padding:11px;border-radius:9px;background:#202020;border:1px solid #555;color:#fff"></label>
+<label>Contato responsável<input id="advertiser-contact" maxlength="120" placeholder="Nome público do contato (se encontrado)" style="width:100%;padding:11px;border-radius:9px;background:#202020;border:1px solid #555;color:#fff"></label>
+<label>E-mail comercial público<input id="advertiser-email" type="email" maxlength="180" placeholder="contato@empresa.com" style="width:100%;padding:11px;border-radius:9px;background:#202020;border:1px solid #555;color:#fff"></label>
+<label>Site / página oficial de parcerias<input id="advertiser-url" type="url" maxlength="500" placeholder="https://..." style="width:100%;padding:11px;border-radius:9px;background:#202020;border:1px solid #555;color:#fff"></label>
+<label>Fonte da oportunidade<input id="advertiser-source" type="url" maxlength="500" placeholder="https://..." style="width:100%;padding:11px;border-radius:9px;background:#202020;border:1px solid #555;color:#fff"></label>
+<label>Categoria<input id="advertiser-category" maxlength="100" placeholder="Ex.: esporte, moda, tecnologia" style="width:100%;padding:11px;border-radius:9px;background:#202020;border:1px solid #555;color:#fff"></label>
+<label>Tipo de campanha<input id="advertiser-campaign" maxlength="100" placeholder="Patrocínio, vídeo, divulgação, ação especial..." style="width:100%;padding:11px;border-radius:9px;background:#202020;border:1px solid #555;color:#fff"></label>
+<label>Orçamento estimado (R$; opcional)<input id="advertiser-budget" type="number" min="0" step="0.01" placeholder="Não preencher sem fonte confiável" style="width:100%;padding:11px;border-radius:9px;background:#202020;border:1px solid #555;color:#fff"></label>
+<label>Observações / evidências<textarea id="advertiser-notes" maxlength="2000" rows="3" placeholder="Fonte, adequação ao público, requisitos, próximos passos..." style="width:100%;padding:11px;border-radius:9px;background:#202020;border:1px solid #555;color:#fff"></textarea></label>
+<button id="advertiser-lead-submit" type="submit">Salvar oportunidade comercial</button>
+</form>
+<p id="advertiser-lead-status" role="status" aria-live="polite"></p>
+<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:16px"><strong>Pipeline de anunciantes e patrocínios</strong><button id="advertiser-leads-refresh" type="button" class="secondary">Atualizar</button></div>
+<div id="advertiser-leads-summary" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:10px 0"></div>
+<div id="advertiser-leads-list" style="display:grid;gap:10px"><p>Entre na CENTRAL IA para carregar oportunidades comerciais.</p></div>
+<div class="notice">A CENTRAL IA poderá pesquisar e qualificar contatos públicos em uma etapa futura. Envio de propostas, negociação, contratos e compromissos financeiros exigem autorização explícita.</div>
+</div></div>
 <div class="resource-section"><h3>Notificações</h3><div class="card">
 <p id="notify-status" role="status" aria-live="polite">Verificando suporte a notificações…</p>
 <div id="notifications-inbox" style="display:grid;gap:8px;margin-top:12px"></div>
@@ -2413,4 +2434,73 @@ document.getElementById('copy-diagnostic')?.addEventListener('click',async()=>{
 })();
 </script>
 
+<script>
+/* CRM de anunciantes: registro protegido pela sessão; não envia comunicações externas. */
+(()=> {
+ const api='https://central-ia-worker.adryanruan2207.workers.dev';
+ const $=id=>document.getElementById(id);
+ const form=$('advertiser-lead-form'), list=$('advertiser-leads-list'), summary=$('advertiser-leads-summary');
+ if(!form||form.dataset.bound)return;
+ form.dataset.bound='1';
+ const token=()=>localStorage.getItem('central_ia_session_v1');
+ const headers=()=>({Authorization:'Bearer '+token(),'Content-Type':'application/json'});
+ const stages=[['researching','Em pesquisa'],['qualified','Qualificada'],['proposal_ready','Proposta pronta'],['proposal_sent','Proposta enviada'],['negotiating','Em negociação'],['contracted','Contratada'],['lost','Encerrada']];
+ const stageName=key=>(stages.find(x=>x[0]===key)||[key,key])[1];
+ const metric=(label,value)=>{const box=document.createElement('div');box.style.cssText='padding:9px;border:1px solid #444;border-radius:10px;background:#242424';const strong=document.createElement('b');strong.textContent=String(value);const small=document.createElement('small');small.textContent=label;small.style.display='block';box.append(strong,small);return box;};
+ async function load(){
+  if(!token()){list.textContent='Entre na plataforma para consultar o pipeline.';return;}
+  list.textContent='Carregando oportunidades…';
+  try{
+   const response=await fetch(api+'/advertisers/leads',{headers:headers(),cache:'no-store'});
+   const data=await response.json().catch(()=>({}));
+   if(response.status===401){list.textContent='Sessão expirada. Entre novamente.';return;}
+   if(!response.ok)throw Error(data.error||'Falha ao consultar o pipeline.');
+   summary.replaceChildren();
+   const totals=data.summary||{};
+   [['Total',Object.values(totals).reduce((a,b)=>a+Number(b||0),0)],...stages.map(([key,label])=>[label,totals[key]||0])].forEach(([label,value])=>summary.append(metric(label,value)));
+   list.replaceChildren();
+   const leads=Array.isArray(data.leads)?data.leads:[];
+   if(!leads.length){list.textContent='Nenhuma oportunidade comercial cadastrada ainda.';return;}
+   for(const lead of leads){
+    const card=document.createElement('article');card.style.cssText='padding:13px;border:1px solid #444;border-radius:12px;background:#242424';
+    const title=document.createElement('strong');title.textContent=lead.brand_name||lead.company_name||'Anunciante';
+    const meta=document.createElement('p');meta.style.cssText='margin:5px 0;color:#bbb!important';meta.textContent=[lead.company_name,lead.category,lead.campaign_type].filter(Boolean).join(' · ');
+    const contact=document.createElement('p');contact.style.cssText='margin:5px 0;font-size:.84rem;color:#bbb!important';contact.textContent=[lead.contact_name,lead.contact_email].filter(Boolean).join(' · ')||'Contato ainda não identificado';
+    const notes=document.createElement('p');notes.style.cssText='margin:6px 0;font-size:.84rem;white-space:pre-wrap';notes.textContent=lead.notes||'Sem observações registradas.';
+    const controls=document.createElement('div');controls.style.cssText='display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px';
+    const select=document.createElement('select');select.style.cssText='padding:9px;border-radius:9px;background:#171717;border:1px solid #555;color:#fff';
+    stages.forEach(([key,label])=>{const option=document.createElement('option');option.value=key;option.textContent=label;select.append(option);});select.value=lead.status;
+    const save=document.createElement('button');save.type='button';save.className='secondary';save.textContent='Atualizar etapa';
+    save.addEventListener('click',async()=>{save.disabled=true;try{const res=await fetch(api+'/advertisers/leads/'+encodeURIComponent(lead.id)+'/status',{method:'POST',headers:headers(),body:JSON.stringify({status:select.value})});const result=await res.json().catch(()=>({}));if(!res.ok)throw Error(result.error||'Falha ao atualizar.');await load();}catch(error){save.textContent=error.message||'Erro';}finally{save.disabled=false;}});
+    controls.append(select,save);
+    if(lead.contact_url){const link=document.createElement('a');link.href=lead.contact_url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Página de contato';controls.append(link);}
+    if(lead.source_url){const source=document.createElement('a');source.href=lead.source_url;source.target='_blank';source.rel='noopener noreferrer';source.textContent='Fonte';controls.append(source);}
+    const status=document.createElement('small');status.style.display='block';status.style.marginTop='8px';status.textContent='Etapa: '+stageName(lead.status)+' · Atualizado: '+new Date(lead.updated_at).toLocaleDateString('pt-BR');
+    card.append(title,meta,contact,notes,controls,status);list.append(card);
+   }
+  }catch(error){list.textContent=error.message||'Não foi possível carregar o pipeline.';}
+ }
+ form.addEventListener('submit',async event=>{
+  event.preventDefault();
+  if(!token()){$('advertiser-lead-status').textContent='Entre novamente para salvar.';return;}
+  const button=$('advertiser-lead-submit'), status=$('advertiser-lead-status');
+  const value=id=>$(id).value.trim();
+  const payload={company_name:value('advertiser-company'),brand_name:value('advertiser-brand'),contact_name:value('advertiser-contact'),contact_email:value('advertiser-email'),contact_url:value('advertiser-url'),source_url:value('advertiser-source'),category:value('advertiser-category'),campaign_type:value('advertiser-campaign'),estimated_budget:value('advertiser-budget'),notes:value('advertiser-notes')};
+  button.disabled=true;status.textContent='Salvando oportunidade…';
+  try{
+   const response=await fetch(api+'/advertisers/leads',{method:'POST',headers:headers(),body:JSON.stringify(payload)});
+   const data=await response.json().catch(()=>({}));
+   if(response.status===401)throw Error('Sessão expirada. Entre novamente.');
+   if(!response.ok)throw Error(data.error||'Não foi possível salvar.');
+   form.reset();status.textContent=data.message||'Oportunidade salva.';
+   await load();
+  }catch(error){status.textContent=error.message||'Falha ao salvar.';}
+  finally{button.disabled=false;}
+ });
+ $('advertiser-leads-refresh')?.addEventListener('click',load);
+ const observer=new MutationObserver(()=>{if(!document.body.classList.contains('auth-locked'))load();});
+ observer.observe(document.body,{attributes:true,attributeFilter:['class']});
+ if(!document.body.classList.contains('auth-locked'))load();
+})();
+</script>
 </body></html>
