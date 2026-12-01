@@ -652,6 +652,14 @@ test("OAuth do Instagram usa state de uso único, permissões mínimas e tokens 
   assert.match(oauth, /instagram_oauth_states/);
   assert.match(oauth, /instagram_business_basic/);
   assert.match(oauth, /instagram_business_content_publish/);
+  assert.match(oauth, /INSTAGRAM_APP_ID/);
+  assert.match(oauth, /INSTAGRAM_APP_SECRET/);
+  assert.doesNotMatch(oauth, /META_APP_ID|META_APP_SECRET/);
+  assert.match(oauth, /form\.set\("client_id", String\(env\.INSTAGRAM_APP_ID\)\)/);
+  assert.match(oauth, /form\.set\("client_secret", String\(env\.INSTAGRAM_APP_SECRET\)\)/);
+  assert.match(oauth, /client_secret", String\(env\.INSTAGRAM_APP_SECRET\)/);
+  assert.match(ui, /instagram_app_id_configured/);
+  assert.match(ui, /instagram_app_secret_configured/);
   assert.match(oauth, /crypto\.subtle\.encrypt/);
   assert.match(oauth, /crypto\.subtle\.digest\("SHA-256"/);
   assert.match(oauth, /consumed_at IS NULL/);
