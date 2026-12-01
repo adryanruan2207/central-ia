@@ -1,5 +1,5 @@
 import { validateWranglerCandidate } from "./config-validation.js";
-import { handleInstagramOAuthRoute } from "./instagram-oauth.js";
+import { handleInstagramOAuthRoute, refreshInstagramTokenIfDue } from "./instagram-oauth.js";
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
@@ -2708,6 +2708,32 @@ export default {
       // O cron roda a cada 5 minutos; a auditoria acompanha cada execução,
       // mantendo o monitoramento frequente sem aumentar a cadência de invocações.
       await runMinuteHealthAudit(env, now);
+
+      // Renova tokens long-lived do Instagram antes do vencimento; não publica nem acessa conteúdo.
+      try {
+        const refresh = await refreshInstagramTokenIfDue(env);
+        if (refresh.status === "reauthorization_required") {
+          const lastAlert = await env.DB.prepare(
+            "SELECT created_at FROM activity_log WHERE event = 'instagram_token_reauthorization_alerted' ORDER BY created_at DESC LIMIT 1"
+          ).first();
+          const lastAlertAt = Date.parse(lastAlert?.created_at || "");
+          if (!Number.isFinite(lastAlertAt) || Date.now() - lastAlertAt >= 24 * 60 * 60 * 1000) {
+            await notifyOwner(
+              env,
+              "instagram-token-reauthorization:" + new Date().toISOString().slice(0, 10),
+              "Conexão do Instagram precisa ser renovada",
+              "A Meta não aceitou a renovação automática do token. Será necessário reconectar a conta da Mundo Útil pela autorização oficial na CENTRAL IA. Nenhuma publicação foi realizada.",
+              "warning"
+            );
+            await record(env, "instagram_token_reauthorization_alerted", JSON.stringify({ reason: refresh.reason || "unknown" }));
+          }
+        } else if (refresh.status === "refreshed") {
+          await record(env, "instagram_token_refresh_completed", JSON.stringify({ token_expires_at: refresh.token_expires_at }));
+        }
+      } catch (error) {
+        await record(env, "instagram_token_refresh_failed", String(error?.message || "Falha na renovação do token").slice(0, 180));
+      }
+
       await record(env, "scheduled_check", "Verificação automática da fila executada.");
       // Alertas operacionais da fila de publicações: notificam apenas quando há itens
       // realmente parados ou bloqueados, com deduplicação diária para evitar spam.
