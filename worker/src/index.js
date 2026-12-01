@@ -1778,7 +1778,7 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
       "",
       "Fonte pública consultada: " + (source || "não registrada"),
       "Observação interna: rascunho preliminar; não representa contato realizado, aceite, orçamento ou compromisso."
-    ].join("\\n");
+    ].join("\n");
     await env.DB.prepare("UPDATE advertiser_leads SET status = 'proposal_ready', updated_at = ? WHERE id = ?").bind(new Date().toISOString(), id).run();
     await record(env, "advertiser_proposal_draft_created", JSON.stringify({ id, brand_name: brand, source_url: source, external_message_sent: false }));
     return json({ id, status: "proposal_ready", proposal, message: "Rascunho preparado para revisão. Nenhuma mensagem foi enviada." });
