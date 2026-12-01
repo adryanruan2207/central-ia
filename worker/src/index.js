@@ -2620,6 +2620,79 @@ export default {
       if (!env.TAVILY_API_KEY) await notifyOwner(env, "setup:tavily:v1", "Pesquisa automática aguardando autorização", "A pesquisa de mercado e fornecedores está pausada porque falta configurar TAVILY_API_KEY como secret no Cloudflare Worker. Não envie a chave pelo chat.", "warning");
       if (!env.AI) await notifyOwner(env, "setup:workers-ai:v1", "Análise por IA indisponível", "O vínculo Workers AI não está disponível. A CENTRAL IA continuará verificando a fila, mas não conseguirá executar análises com IA até o vínculo ser corrigido.", "error");
 
+      // Prospecção automática de oportunidades públicas de marcas; não envia contatos nem confirma parcerias.
+      if (env.TAVILY_API_KEY) {
+        const advertiserCooldownMs = 24 * 60 * 60 * 1000;
+        try {
+          const lastAdvertiserRun = await env.DB.prepare(
+            "SELECT created_at FROM activity_log WHERE event = 'automatic_advertiser_discovery' ORDER BY created_at DESC LIMIT 1"
+          ).first();
+          const lastAdvertiserFailure = await env.DB.prepare(
+            "SELECT created_at FROM activity_log WHERE event = 'automatic_advertiser_discovery_failed' ORDER BY created_at DESC LIMIT 1"
+          ).first();
+          const lastAdvertiserRunMs = Date.parse(lastAdvertiserRun?.created_at || "");
+          const lastAdvertiserFailureMs = Date.parse(lastAdvertiserFailure?.created_at || "");
+          const advertiserDue =
+            (!Number.isFinite(lastAdvertiserRunMs) || Date.now() - lastAdvertiserRunMs >= advertiserCooldownMs) &&
+            (!Number.isFinite(lastAdvertiserFailureMs) || lastAdvertiserRunMs > lastAdvertiserFailureMs || Date.now() - lastAdvertiserFailureMs >= 60 * 60 * 1000);
+          if (advertiserDue) {
+            const research = await searchWebWithTavily(
+              "Brasil marcas e empresas de varejo, casa, cozinha, organização, tecnologia de consumo, beleza e produtos para o dia a dia com páginas públicas oficiais de parceria com criadores, influenciadores, mídia, publicidade, patrocínio ou marketing de afiliados. Priorize páginas oficiais da própria marca ou empresa e páginas que expliquem como propor uma parceria. Retorne fontes com URL e evidência textual. Não invente contatos, e-mails, orçamento, comissão ou aprovação.",
+              env
+            );
+            const opportunityPattern = /parceri\w*|influenciador\w*|influencer\w*|creator\w*|criador\w*|patroc[ií]n\w*|publicidad\w*|anuncie|anunciar|marketing de influ\w*|brand ambassador|embaixador\w*/i;
+            const excludedHosts = new Set(["facebook.com", "instagram.com", "tiktok.com", "youtube.com", "linkedin.com", "x.com", "twitter.com"]);
+            let added = 0, skipped = 0;
+            for (const item of (Array.isArray(research.results) ? research.results : []).slice(0, 5)) {
+              const title = String(item.title || "").trim().slice(0, 180);
+              const excerpt = String(item.content || "").trim().slice(0, 1200);
+              let sourceUrl = "", host = "";
+              try {
+                const parsed = new URL(String(item.url || ""));
+                if (parsed.protocol !== "https:") throw new Error("HTTPS obrigatório");
+                host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+                if (!host || excludedHosts.has(host) || !opportunityPattern.test(title + " " + excerpt)) throw new Error("Fonte sem evidência suficiente");
+                parsed.hash = "";
+                sourceUrl = parsed.toString().slice(0, 500);
+              } catch {
+                skipped++;
+                continue;
+              }
+              const existing = await env.DB.prepare(
+                "SELECT id FROM advertiser_leads WHERE source_url = ? OR lower(company_name) = lower(?) LIMIT 1"
+              ).bind(sourceUrl, host).first();
+              if (existing) { skipped++; continue; }
+              const brandName = title || host;
+              const notes = [
+                "Encontrado automaticamente em pesquisa de fontes públicas pela CENTRAL IA.",
+                "Evidência publicada: " + excerpt.slice(0, 900),
+                "A oportunidade ainda precisa de validação manual. A fonte não comprova interesse da empresa, orçamento, disponibilidade de campanha ou aceitação de parceria.",
+                "Nenhum e-mail foi inferido e nenhum contato foi enviado."
+              ].join("\n");
+              await env.DB.prepare(
+                "INSERT INTO advertiser_leads (id, company_name, brand_name, contact_name, contact_email, contact_url, category, campaign_type, estimated_budget, status, source_url, notes, created_at, updated_at) VALUES (?, ?, ?, '', '', '', ?, ?, NULL, 'researching', ?, ?, ?, ?)"
+              ).bind(
+                crypto.randomUUID(), host, brandName, "Varejo e consumo",
+                "Publicidade, patrocínio ou parceria com criadores (a validar)",
+                sourceUrl, notes, now, now
+              ).run();
+              added++;
+            }
+            await record(env, "automatic_advertiser_discovery", JSON.stringify({
+              source: "Tavily public web search",
+              results_received: Array.isArray(research.results) ? research.results.length : 0,
+              leads_added: added,
+              results_skipped: skipped,
+              contact_sent: false,
+              partnership_confirmed: false,
+              budget_inferred: false
+            }));
+          }
+        } catch (error) {
+          await record(env, "automatic_advertiser_discovery_failed", String(error?.message || "Falha na pesquisa de anunciantes").slice(0, 260));
+        }
+      }
+
       // Descoberta automática de candidatos em catálogo público; não cria links afiliados nem aprova produtos.
       const lastDiscovery = await env.DB.prepare(
         "SELECT created_at FROM activity_log WHERE event = 'automatic_product_discovery' ORDER BY created_at DESC LIMIT 1"
