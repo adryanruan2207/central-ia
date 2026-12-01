@@ -841,3 +841,12 @@ test("Instagram renova token longo automaticamente antes do vencimento sem expor
   assert.match(worker, /instagram_token_reauthorization_alerted/);
   assert.doesNotMatch(oauth, /console\.(log|error).*token/i);
 });
+
+test("refreshInstagramTokenIfDue requires only the encryption key, not Meta app credentials", async () => {
+  const oauth = await readFile(new URL("../worker/src/instagram-oauth.js", import.meta.url), "utf8");
+  const start = oauth.indexOf("export async function refreshInstagramTokenIfDue");
+  const end = oauth.indexOf("\nfunction appRedirect", start);
+  const refresh = oauth.slice(start, end);
+  assert.match(refresh, /encryptionKey\(env\)/);
+  assert.doesNotMatch(refresh, /credentialsReady\(env\)/);
+});
