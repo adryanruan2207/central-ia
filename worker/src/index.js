@@ -2714,20 +2714,20 @@ export default {
       // Renova tokens long-lived do Instagram antes do vencimento; não publica nem acessa conteúdo.
       try {
         const refresh = await refreshInstagramTokenIfDue(env);
-        if (refresh.status === "reauthorization_required") {
-          const lastAlert = await env.DB.prepare(
-            "SELECT created_at FROM activity_log WHERE event = 'instagram_token_reauthorization_alerted' ORDER BY created_at DESC LIMIT 1"
-          ).first();
+        if (refresh.status === "reauthorization_required" || refresh.status === "configuration_required") {
+          const reauthorization = refresh.status === "reauthorization_required";
+          const alertEvent = reauthorization ? "instagram_token_reauthorization_alerted" : "instagram_token_configuration_alerted";
+          const alertKey = reauthorization ? "instagram-token-reauthorization:" : "instagram-token-configuration:";
+          const lastAlert = await env.DB.prepare("SELECT created_at FROM activity_log WHERE event = ? ORDER BY created_at DESC LIMIT 1").bind(alertEvent).first();
           const lastAlertAt = Date.parse(lastAlert?.created_at || "");
           if (!Number.isFinite(lastAlertAt) || Date.now() - lastAlertAt >= 24 * 60 * 60 * 1000) {
-            await notifyOwner(
-              env,
-              "instagram-token-reauthorization:" + new Date().toISOString().slice(0, 10),
-              "Conexão do Instagram precisa ser renovada",
-              "A Meta não aceitou a renovação automática do token. Será necessário reconectar a conta da Mundo Útil pela autorização oficial na CENTRAL IA. Nenhuma publicação foi realizada.",
-              "warning"
-            );
-            await record(env, "instagram_token_reauthorization_alerted", JSON.stringify({ reason: refresh.reason || "unknown" }));
+            await notifyOwner(env, alertKey + new Date().toISOString().slice(0, 10),
+              reauthorization ? "Conexão do Instagram precisa ser renovada" : "Chave de segurança do Instagram precisa ser configurada",
+              reauthorization
+                ? "A Meta não aceitou a renovação automática do token. Será necessário reconectar a conta da Mundo Útil pela autorização oficial na CENTRAL IA. Nenhuma publicação foi realizada."
+                : "A chave INTEGRATION_ENCRYPTION_KEY não está disponível ou está inválida no Cloudflare Worker. Configure a chave original de 32 bytes para permitir a renovação segura do token. Não envie a chave pelo chat.",
+              "warning");
+            await record(env, alertEvent, JSON.stringify({ reason: refresh.reason || "unknown" }));
           }
         } else if (refresh.status === "refreshed") {
           await record(env, "instagram_token_refresh_completed", JSON.stringify({ token_expires_at: refresh.token_expires_at }));
