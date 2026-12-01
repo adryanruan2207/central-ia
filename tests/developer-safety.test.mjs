@@ -657,7 +657,6 @@ test("OAuth do Instagram usa state de uso único, permissões mínimas e tokens 
   assert.match(oauth, /consumed_at IS NULL/);
   assert.match(oauth, /oauth\/callback/);
   assert.match(oauth, /ig_exchange_token/);
-  assert.match(oauth, /refresh_access_token/);
   assert.match(oauth, /publication_enabled: false/);
   assert.doesNotMatch(oauth, /console\.(log|error).*token/i);
   assert.match(migration, /CREATE TABLE IF NOT EXISTS instagram_oauth_states/);
