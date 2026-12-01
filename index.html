@@ -777,6 +777,12 @@ body.show-chat .intro{display:flex!important}
 </div></div>
 <div class="resource-section" id="publication-center"><h3>📣 Estúdio de conteúdo e publicações</h3><div class="card">
 <p>Crie conteúdos e organize publicações para vários perfis e canais: Instagram, Facebook, TikTok, YouTube, Pinterest, X, LinkedIn, blog e site. Os perfis de divulgação de links de afiliados e as lojas em marketplaces são operações distintas e devem ser cadastrados nos respectivos painéis. Nesta etapa, a fila é interna: nenhuma publicação é enviada às redes até conectarmos e autorizarmos a API oficial de cada canal.</p>
+<section id="instagram-integration-readiness" style="margin:14px 0;padding:14px;border:1px solid #46598a;border-radius:12px;background:#192744">
+<h4 style="margin:0 0 8px">🔐 Conexão oficial do Instagram</h4>
+<p id="instagram-integration-status" role="status" aria-live="polite" style="margin:6px 0">Verificando os pré-requisitos da integração…</p>
+<div id="instagram-integration-checklist" style="display:grid;gap:6px;margin-top:10px"></div>
+<small style="display:block;margin-top:10px;color:#b8c3e8!important">Por segurança, nunca informe senhas ou tokens neste painel ou no chat. A autorização será feita na página oficial da Meta, depois que o fluxo OAuth for concluído.</small>
+</section>
 <form id="publication-form" style="display:grid;gap:10px;margin-top:14px">
 <label for="publication-channel">Canal de destino</label><select id="publication-channel" required style="padding:12px;border-radius:10px;background:#202020;border:1px solid #555;color:#fff"><option value="instagram">Instagram</option><option value="facebook">Facebook</option><option value="youtube">YouTube</option><option value="tiktok">TikTok</option><option value="x">X</option><option value="pinterest">Pinterest</option><option value="linkedin">LinkedIn</option><option value="blog">Blog / site</option><option value="other">Outro</option></select>
 <label for="publication-account">Perfil comercial vinculado (opcional)</label><select id="publication-account" style="padding:12px;border-radius:10px;background:#202020;border:1px solid #555;color:#fff"><option value="">Sem perfil vinculado</option></select><small>Escolha a conta cadastrada que representa este conteúdo. Isso organiza o trabalho, mas não conecta nem publica nas redes.</small>
@@ -1780,6 +1786,29 @@ async function loadPublicationAccounts(){
   publicationStatus.textContent=error.message||'Não foi possível carregar perfis.';
  }
 }
+async function loadInstagramReadiness(){
+ const status=document.getElementById('instagram-integration-status');
+ const checklist=document.getElementById('instagram-integration-checklist');
+ if(!status||!checklist)return;
+ if(!sessionToken){status.textContent='Entre na CENTRAL IA para consultar a configuração.';return;}
+ status.textContent='Verificando a configuração segura…';checklist.replaceChildren();
+ try{
+  const response=await fetch('https://central-ia-worker.adryanruan2207.workers.dev/integrations/instagram/readiness',{headers:{'Authorization':'Bearer '+sessionToken},cache:'no-store'});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(data.error||'Não foi possível verificar a integração.');
+  const checks=[
+   ['ID do aplicativo Meta',Boolean(data.credentials?.meta_app_id_configured)],
+   ['Segredo do aplicativo Meta',Boolean(data.credentials?.meta_app_secret_configured)],
+   ['OAuth oficial e callback seguro',Boolean(data.oauth_implemented)]
+  ];
+  for(const [label,ready] of checks){
+   const line=document.createElement('p');line.style.cssText='margin:0;font-size:.88rem;color:#eee!important';
+   line.textContent=(ready?'✓ ':'○ ')+label+(ready?' · configurado':' · pendente');
+   checklist.append(line);
+  }
+  status.textContent=data.authorization_available?'Integração pronta para autorização oficial.':'Pré-requisitos em preparação. A conta ainda não está conectada e a publicação externa permanece desativada.';
+ }catch(error){status.textContent=error.message||'Falha ao consultar a integração.';}
+}
 function renderPublications(items){
  publicationList.replaceChildren();
  if(!items.length){const empty=document.createElement('p');empty.textContent='Nenhum conteúdo salvo ainda.';publicationList.append(empty);return;}
@@ -1801,7 +1830,7 @@ function renderPublications(items){
 async function loadPublications(){
  if(!sessionToken){publicationStatus.textContent='Entre para consultar seus conteúdos.';return;}
  publicationStatus.textContent='Carregando conteúdos…';
- try{const headers={'Authorization':'Bearer '+sessionToken};const [response,overviewResponse]=await Promise.all([fetch('https://central-ia-worker.adryanruan2207.workers.dev/publications',{headers}),fetch('https://central-ia-worker.adryanruan2207.workers.dev/publications/overview',{headers})]);const data=await response.json().catch(()=>({}));const overview=await overviewResponse.json().catch(()=>({}));if(!response.ok)throw Error(data.error||'Não foi possível carregar conteúdos.');renderPublications(Array.isArray(data.publications)?data.publications:[]);if(overviewResponse.ok)renderPublicationOverview(overview);await loadPublicationAccounts();publicationStatus.textContent=data.account_association_ready===false?'Conteúdos atualizados. A associação de perfis aguarda a migração do banco. A fila não envia publicações externas.':'Conteúdos e indicadores atualizados. A fila ainda não envia publicações externas.';}
+ try{const headers={'Authorization':'Bearer '+sessionToken};const [response,overviewResponse]=await Promise.all([fetch('https://central-ia-worker.adryanruan2207.workers.dev/publications',{headers}),fetch('https://central-ia-worker.adryanruan2207.workers.dev/publications/overview',{headers})]);const data=await response.json().catch(()=>({}));const overview=await overviewResponse.json().catch(()=>({}));if(!response.ok)throw Error(data.error||'Não foi possível carregar conteúdos.');renderPublications(Array.isArray(data.publications)?data.publications:[]);if(overviewResponse.ok)renderPublicationOverview(overview);await Promise.all([loadPublicationAccounts(),loadInstagramReadiness()]);publicationStatus.textContent=data.account_association_ready===false?'Conteúdos atualizados. A associação de perfis aguarda a migração do banco. A fila não envia publicações externas.':'Conteúdos e indicadores atualizados. A fila ainda não envia publicações externas.';}
  catch(error){publicationStatus.textContent=error.message;}
 }
 publicationForm?.addEventListener('submit',async event=>{

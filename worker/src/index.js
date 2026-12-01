@@ -1801,6 +1801,28 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
     return json({ id, status, message: "Etapa comercial atualizada. A mudança não envia mensagens nem firma contratos." });
   }
 
+  if (url.pathname === "/integrations/instagram/readiness" && request.method === "GET") {
+    const appIdConfigured = Boolean(String(env.META_APP_ID || "").trim());
+    const appSecretConfigured = Boolean(String(env.META_APP_SECRET || "").trim());
+    return json({
+      platform: "instagram",
+      stage: "oauth_preflight",
+      oauth_implemented: false,
+      authorization_available: false,
+      publication_enabled: false,
+      credentials: {
+        meta_app_id_configured: appIdConfigured,
+        meta_app_secret_configured: appSecretConfigured
+      },
+      missing_configuration: [
+        ...(!appIdConfigured ? ["ID do aplicativo Meta"] : []),
+        ...(!appSecretConfigured ? ["Segredo do aplicativo Meta"] : []),
+        "Fluxo OAuth oficial, callback seguro e armazenamento protegido de tokens ainda precisam ser implementados"
+      ],
+      message: "Pré-verificação de configuração. Nenhuma conta foi conectada e nenhuma publicação externa está habilitada."
+    });
+  }
+
   if (url.pathname === "/commerce/accounts" && request.method === "GET") {
     const result = await env.DB.prepare(
       "SELECT id, platform_id, platform_name, business_model, region, account_label, connection_status, approval_status, capabilities_json, notes, created_at, updated_at FROM commerce_accounts ORDER BY business_model, platform_name, region LIMIT 300"

@@ -645,6 +645,22 @@ test("painel comercial usa sessão autenticada e não solicita credenciais exter
 });
 
 
+test("pré-verificação do Instagram revela apenas presença das credenciais e mantém OAuth/publicação bloqueados", () => {
+  const start = worker.indexOf('if (url.pathname === "/integrations/instagram/readiness" && request.method === "GET")');
+  const end = worker.indexOf('if (url.pathname === "/commerce/accounts" && request.method === "GET")', start);
+  assert.notEqual(start, -1);
+  const route = worker.slice(start, end);
+  assert.match(route, /Boolean\(String\(env\.META_APP_ID/);
+  assert.match(route, /Boolean\(String\(env\.META_APP_SECRET/);
+  assert.match(route, /oauth_implemented: false/);
+  assert.match(route, /authorization_available: false/);
+  assert.match(route, /publication_enabled: false/);
+  assert.doesNotMatch(route, /env\.META_APP_SECRET\s*[,}]/);
+  assert.match(ui, /id="instagram-integration-readiness"/);
+  assert.match(ui, /OAuth oficial e callback seguro/);
+  assert.match(ui, /Nenhuma conta foi conectada|a conta ainda não está conectada/i);
+});
+
 test("cadastro comercial não permite forjar conexão, aprovação ou permissões", () => {
   const start = worker.indexOf('if (url.pathname === "/commerce/accounts" && request.method === "POST")');
   const end = worker.indexOf('if (url.pathname === "/commerce/', start + 20);
