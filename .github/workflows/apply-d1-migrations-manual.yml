@@ -1,6 +1,12 @@
 name: Aplicar migrações D1 (manual)
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - "worker/migrations/**"
+      - ".github/workflows/apply-d1-migrations-manual.yml"
   workflow_dispatch:
     inputs:
       confirm:
@@ -13,7 +19,7 @@ permissions:
 
 jobs:
   apply:
-    if: ${{ inputs.confirm == 'APLICAR' }}
+    if: ${{ github.event_name == 'push' || inputs.confirm == 'APLICAR' }}
     runs-on: ubuntu-latest
     environment: production
     env:
