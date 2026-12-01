@@ -58,6 +58,15 @@ export async function refreshInstagramTokenIfDue(env, nowMs = Date.now()) {
   if (expiresAt <= nowMs) return { status: "reauthorization_required", reason: "token_expired" };
   if (expiresAt - nowMs > 7 * 24 * 60 * 60 * 1000) return { skipped: true, reason: "not_due" };
   if (nowMs - issuedAt < 24 * 60 * 60 * 1000) return { skipped: true, reason: "minimum_token_age_not_reached" };
+  const lastAttempt = await env.DB.prepare(
+    "SELECT created_at FROM activity_log WHERE event = 'instagram_token_refresh_attempted' ORDER BY created_at DESC LIMIT 1"
+  ).first();
+  const lastAttemptAt = Date.parse(lastAttempt?.created_at || "");
+  if (Number.isFinite(lastAttemptAt) && nowMs - lastAttemptAt < 6 * 60 * 60 * 1000) {
+    return { skipped: true, reason: "refresh_cooldown" };
+  }
+  await env.DB.prepare("INSERT INTO activity_log(event, details, created_at) VALUES (?, ?, ?)")
+    .bind("instagram_token_refresh_attempted", JSON.stringify({ instagram_user_id: row.instagram_user_id }), new Date(nowMs).toISOString()).run();
 
   try {
     const accessToken = await decryptToken(row.encrypted_access_token, env);
