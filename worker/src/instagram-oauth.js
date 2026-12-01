@@ -32,10 +32,10 @@ function appRedirect(status) {
   target.searchParams.set("instagram_connection", status);
   return Response.redirect(target.toString(), 303);
 }
-function credentialsReady(env) {
+async function credentialsReady(env) {
   return Boolean(String(env.META_APP_ID || "").trim())
     && Boolean(String(env.META_APP_SECRET || "").trim())
-    && Boolean(encryptionKey(env));
+    && Boolean(await encryptionKey(env));
 }
 async function readConnection(env) {
   try {
@@ -105,7 +105,7 @@ export async function handleInstagramOAuthRoute(request, env, url, sessionToken 
       ).bind(now, stateHash, now).run();
     } catch { return appRedirect("setup_required"); }
     if (Number(consumed.meta?.changes || 0) !== 1) return appRedirect("invalid_state");
-    if (url.searchParams.has("error") || !code || code.length > 2048 || !credentialsReady(env)) return appRedirect("authorization_failed");
+    if (url.searchParams.has("error") || !code || code.length > 2048 || !(await credentialsReady(env))) return appRedirect("authorization_failed");
     try {
       const connection = await exchangeCode(code, env);
       const encryptedToken = await encryptToken(connection.token, env);
@@ -123,14 +123,15 @@ export async function handleInstagramOAuthRoute(request, env, url, sessionToken 
   if (!env.DB) return json({ error: "Banco D1 não configurado." }, 503);
 
   if (url.pathname === "/integrations/instagram/readiness" && request.method === "GET") {
-    const configured = credentialsReady(env);
+    const configured = await credentialsReady(env);
+    const encryptionConfigured = Boolean(await encryptionKey(env));
     let stateTableReady = false;
     try { await env.DB.prepare("SELECT state_hash FROM instagram_oauth_states LIMIT 1").first(); stateTableReady = true; } catch {}
     const connection = await readConnection(env);
     const missing = [];
     if (!String(env.META_APP_ID || "").trim()) missing.push("Instagram App ID da Meta");
     if (!String(env.META_APP_SECRET || "").trim()) missing.push("Instagram App Secret da Meta");
-    if (!encryptionKey(env)) missing.push("Chave de criptografia de 32 bytes no Cloudflare Worker");
+    if (!encryptionConfigured) missing.push("Chave de criptografia de 32 bytes no Cloudflare Worker");
     if (!stateTableReady) missing.push("Migração D1 0016");
     return json({
       platform: "instagram",
@@ -143,7 +144,7 @@ export async function handleInstagramOAuthRoute(request, env, url, sessionToken 
       credentials: {
         meta_app_id_configured: Boolean(String(env.META_APP_ID || "").trim()),
         meta_app_secret_configured: Boolean(String(env.META_APP_SECRET || "").trim()),
-        encryption_key_configured: Boolean(encryptionKey(env))
+        encryption_key_configured: encryptionConfigured
       },
       missing_configuration: missing,
       redirect_uri: REDIRECT_URI,
@@ -152,7 +153,7 @@ export async function handleInstagramOAuthRoute(request, env, url, sessionToken 
   }
 
   if (url.pathname === "/integrations/instagram/oauth/start" && request.method === "GET") {
-    if (!credentialsReady(env)) return json({ error: "Configure o Instagram App ID, App Secret e a chave de criptografia nos secrets do Worker." }, 503);
+    if (!(await credentialsReady(env))) return json({ error: "Configure o Instagram App ID, App Secret e a chave de criptografia nos secrets do Worker." }, 503);
     try { await env.DB.prepare("SELECT state_hash FROM instagram_oauth_states LIMIT 1").first(); }
     catch { return json({ error: "A migração D1 0016 ainda não foi aplicada." }, 503); }
     const state = base64url(crypto.getRandomValues(new Uint8Array(32)));
