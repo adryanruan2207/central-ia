@@ -1,6 +1,6 @@
 const APP_URL = "https://adryanruan2207.github.io/central-ia/";
 const REDIRECT_URI = "https://central-ia-worker.adryanruan2207.workers.dev/integrations/instagram/oauth/callback";
-const REQUIRED_SCOPES = ["instagram_business_basic", "instagram_business_content_publish"];
+const REQUIRED_SCOPES = ["instagram_business_basic", "instagram_business_content_publishing"];
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status,
