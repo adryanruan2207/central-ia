@@ -108,8 +108,8 @@ function appRedirect(status) {
   return Response.redirect(target.toString(), 303);
 }
 async function credentialsReady(env) {
-  return Boolean(String(env.META_APP_ID || "").trim())
-    && Boolean(String(env.META_APP_SECRET || "").trim())
+  return Boolean(String(env.INSTAGRAM_APP_ID || "").trim())
+    && Boolean(String(env.INSTAGRAM_APP_SECRET || "").trim())
     && Boolean(await encryptionKey(env));
 }
 async function readConnection(env) {
@@ -126,8 +126,8 @@ async function apiJson(response, label) {
 }
 async function exchangeCode(code, env) {
   const form = new FormData();
-  form.set("client_id", String(env.META_APP_ID));
-  form.set("client_secret", String(env.META_APP_SECRET));
+  form.set("client_id", String(env.INSTAGRAM_APP_ID));
+  form.set("client_secret", String(env.INSTAGRAM_APP_SECRET));
   form.set("grant_type", "authorization_code");
   form.set("redirect_uri", REDIRECT_URI);
   form.set("code", code);
@@ -144,7 +144,7 @@ async function exchangeCode(code, env) {
   }
   const longUrl = new URL("https://graph.instagram.com/access_token");
   longUrl.searchParams.set("grant_type", "ig_exchange_token");
-  longUrl.searchParams.set("client_secret", String(env.META_APP_SECRET));
+  longUrl.searchParams.set("client_secret", String(env.INSTAGRAM_APP_SECRET));
   longUrl.searchParams.set("access_token", shortToken);
   const longData = await apiJson(await fetch(longUrl, { signal: AbortSignal.timeout(15000) }), "Não foi possível obter o token de longa duração.");
   const accessToken = String(longData.access_token || "");
@@ -204,8 +204,8 @@ export async function handleInstagramOAuthRoute(request, env, url, sessionToken 
     try { await env.DB.prepare("SELECT state_hash FROM instagram_oauth_states LIMIT 1").first(); stateTableReady = true; } catch {}
     const connection = await readConnection(env);
     const missing = [];
-    if (!String(env.META_APP_ID || "").trim()) missing.push("Instagram App ID da Meta");
-    if (!String(env.META_APP_SECRET || "").trim()) missing.push("Instagram App Secret da Meta");
+    if (!String(env.INSTAGRAM_APP_ID || "").trim()) missing.push("Instagram App ID da Meta");
+    if (!String(env.INSTAGRAM_APP_SECRET || "").trim()) missing.push("Instagram App Secret da Meta");
     if (!encryptionConfigured) missing.push("Chave de criptografia de 32 bytes no Cloudflare Worker");
     if (!stateTableReady) missing.push("Migração D1 0016");
     return json({
@@ -217,8 +217,8 @@ export async function handleInstagramOAuthRoute(request, env, url, sessionToken 
       connected: Boolean(connection?.instagram_user_id),
       account: connection ? { id: connection.instagram_user_id, username: connection.username, token_expires_at: connection.token_expires_at, connected_at: connection.connected_at, scopes: (() => { try { return JSON.parse(connection.scopes_json || "[]"); } catch { return []; } })() } : null,
       credentials: {
-        meta_app_id_configured: Boolean(String(env.META_APP_ID || "").trim()),
-        meta_app_secret_configured: Boolean(String(env.META_APP_SECRET || "").trim()),
+        meta_app_id_configured: Boolean(String(env.INSTAGRAM_APP_ID || "").trim()),
+        meta_app_secret_configured: Boolean(String(env.INSTAGRAM_APP_SECRET || "").trim()),
         encryption_key_configured: encryptionConfigured
       },
       missing_configuration: missing,
@@ -239,7 +239,7 @@ export async function handleInstagramOAuthRoute(request, env, url, sessionToken 
     await env.DB.prepare("INSERT INTO instagram_oauth_states(state_hash, expires_at, created_at) VALUES (?, ?, ?)")
       .bind(stateHash, expiresAt, now.toISOString()).run();
     const authorize = new URL("https://www.instagram.com/oauth/authorize");
-    authorize.searchParams.set("client_id", String(env.META_APP_ID));
+    authorize.searchParams.set("client_id", String(env.INSTAGRAM_APP_ID));
     authorize.searchParams.set("redirect_uri", REDIRECT_URI);
     authorize.searchParams.set("response_type", "code");
     authorize.searchParams.set("scope", REQUIRED_SCOPES.join(","));

@@ -1801,8 +1801,8 @@ async function loadInstagramReadiness(){
   const data=await response.json().catch(()=>({}));
   if(!response.ok)throw Error(data.error||'Não foi possível verificar a integração.');
   const checks=[
-   ['Instagram App ID da Meta',Boolean(data.credentials?.meta_app_id_configured)],
-   ['Instagram App Secret da Meta',Boolean(data.credentials?.meta_app_secret_configured)],
+   ['Instagram App ID (Business Login)',Boolean(data.credentials?.instagram_app_id_configured)],
+   ['Instagram App Secret (Business Login)',Boolean(data.credentials?.instagram_app_secret_configured)],
    ['Chave de criptografia no Worker',Boolean(data.credentials?.encryption_key_configured)],
    ['Migração segura do banco D1',!data.missing_configuration?.includes('Migração D1 0016')],
    ['Fluxo OAuth e callback seguro',Boolean(data.oauth_implemented)]
