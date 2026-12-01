@@ -2465,6 +2465,7 @@ document.getElementById('copy-diagnostic')?.addEventListener('click',async()=>{
     const card=document.createElement('article');card.style.cssText='padding:13px;border:1px solid #444;border-radius:12px;background:#242424';
     const title=document.createElement('strong');title.textContent=lead.brand_name||lead.company_name||'Anunciante';
     const meta=document.createElement('p');meta.style.cssText='margin:5px 0;color:#bbb!important';meta.textContent=[lead.company_name,lead.category,lead.campaign_type].filter(Boolean).join(' · ');
+    const fit=document.createElement('p');fit.style.cssText='margin:7px 0;font-size:.84rem;color:#d6d6d6!important';fit.textContent='Aderência estimada ao Mundo Útil: '+(Number.isFinite(Number(lead.fit_score))?lead.fit_score:0)+'/100 · Prioridade '+(lead.fit_priority||'não avaliada')+' (indicador heurístico, não garantia de parceria)';
     const contact=document.createElement('p');contact.style.cssText='margin:5px 0;font-size:.84rem;color:#bbb!important';contact.textContent=[lead.contact_name,lead.contact_email].filter(Boolean).join(' · ')||'Contato ainda não identificado';
     const notes=document.createElement('p');notes.style.cssText='margin:6px 0;font-size:.84rem;white-space:pre-wrap';notes.textContent=lead.notes||'Sem observações registradas.';
     const controls=document.createElement('div');controls.style.cssText='display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px';
@@ -2476,7 +2477,7 @@ document.getElementById('copy-diagnostic')?.addEventListener('click',async()=>{
     if(lead.contact_url){const link=document.createElement('a');link.href=lead.contact_url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Página de contato';controls.append(link);}
     if(lead.source_url){const source=document.createElement('a');source.href=lead.source_url;source.target='_blank';source.rel='noopener noreferrer';source.textContent='Fonte';controls.append(source);}
     const status=document.createElement('small');status.style.display='block';status.style.marginTop='8px';status.textContent='Etapa: '+stageName(lead.status)+' · Atualizado: '+new Date(lead.updated_at).toLocaleDateString('pt-BR');
-    card.append(title,meta,contact,notes,controls,status);list.append(card);
+    card.append(title,meta,fit,contact,notes,controls,status);list.append(card);
    }
   }catch(error){list.textContent=error.message||'Não foi possível carregar o pipeline.';}
  }

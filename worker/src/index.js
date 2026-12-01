@@ -1695,7 +1695,17 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
       env.DB.prepare("SELECT status, COUNT(*) AS total FROM advertiser_leads GROUP BY status").all()
     ]);
     const summary = Object.fromEntries((grouped.results || []).map(item => [item.status, Number(item.total || 0)]));
-    return json({ leads: rows.results || [], summary, notice: "CRM de prospecção: nenhum contato foi enviado, nenhuma parceria foi confirmada e nenhum contrato foi firmado automaticamente." });
+    // Indicador heurístico e explicável de aderência ao posicionamento de varejo/achadinhos do Mundo Útil.
+    const leads = (rows.results || []).map(lead => {
+      const evidence = [lead.company_name, lead.brand_name, lead.category, lead.campaign_type, lead.notes].join(" ").toLowerCase();
+      const productFit = /(casa|cozinha|utilidade|organiza|decora|eletr[oô]nic|acess[oó]rio|beleza|cuidados pessoais|moda|roupa|cal[cç]ado|esporte|pet|beb[eê]|infantil|varejo|consumo|produto|oferta|achadinho)/i.test(evidence);
+      const partnershipEvidence = /(parceri|influenciador|influencer|creator|criador|patroc[ií]n|publicidad|anuncie|anunciar|marketing|embaixador)/i.test(evidence);
+      const campaignFit = /(criador|influenciador|influencer|patroc[ií]n|publ[ií]c|v[ií]deo|conte[uú]do|afiliad)/i.test(String(lead.campaign_type || "") + " " + String(lead.notes || ""));
+      let score = 20 + (productFit ? 35 : 0) + (partnershipEvidence ? 20 : 0) + (campaignFit ? 15 : 0) + (lead.source_url ? 5 : 0) + (lead.contact_url || lead.contact_email ? 5 : 0);
+      score = Math.max(0, Math.min(100, score));
+      return { ...lead, fit_score: score, fit_priority: score >= 70 ? "alta" : score >= 45 ? "média" : "baixa" };
+    }).sort((a,b) => b.fit_score - a.fit_score || String(b.updated_at).localeCompare(String(a.updated_at)));
+    return json({ leads, summary, scoring: "heuristica_transparente_v1", notice: "Pontuação indicativa baseada apenas nos dados e evidências registrados; não representa interesse, orçamento, aprovação ou probabilidade garantida de parceria. Nenhum contato foi enviado e nenhum contrato foi firmado automaticamente." });
   }
 
   if (url.pathname === "/advertisers/leads" && request.method === "POST") {
