@@ -2564,7 +2564,7 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
     try { body = await request.json(); } catch { return json({ error: "JSON inválido" }, 400); }
     const channel = typeof body.channel === "string" ? body.channel.trim().toLowerCase() : "";
     const title = typeof body.title === "string" ? body.title.trim().slice(0, 180) : "";
-    const content = typeof body.content === "string" ? body.content.trim() : "";
+    let content = typeof body.content === "string" ? body.content.trim() : "";
     const affiliateUrl = typeof body.affiliate_url === "string" ? body.affiliate_url.trim().slice(0, 1000) : "";
     const scheduledAt = typeof body.scheduled_at === "string" ? body.scheduled_at.trim() : "";
     const commerceAccountId = typeof body.commerce_account_id === "string" ? body.commerce_account_id.trim().slice(0, 100) : "";
@@ -2574,13 +2574,22 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
     const allowedChannels = ["instagram", "facebook", "youtube", "tiktok", "x", "pinterest", "linkedin", "blog", "other"];
     if (!allowedChannels.includes(channel)) return json({ error: "Canal inválido." }, 400);
     if (!title || !content) return json({ error: "Informe o título e o conteúdo da publicação." }, 400);
-    if (content.length > 10000) return json({ error: "O conteúdo ultrapassa 10.000 caracteres." }, 413);
     if (affiliateUrl) {
       try {
         const parsed = new URL(affiliateUrl);
         if (parsed.protocol !== "https:") throw new Error("HTTPS obrigatório");
       } catch { return json({ error: "Link de afiliado inválido. Use HTTPS." }, 400); }
     }
+    let affiliateDisclosureAdded = false;
+    if (affiliateUrl && !/(publicidade|#publi|link\s+de\s+afiliad|conte[uú]do\s+afiliad|comiss[aã]o)/i.test(content)) {
+      const disclosure = "Publicidade: este conteúdo contém link de afiliado; podemos receber comissão se você comprar por ele.";
+      if (content.length + disclosure.length + 2 > 10000) {
+        return json({ error: "O conteúdo está muito próximo do limite para incluir a identificação obrigatória do link de afiliado. Reduza o texto e tente novamente." }, 413);
+      }
+      content = content + "\n\n" + disclosure;
+      affiliateDisclosureAdded = true;
+    }
+    if (content.length > 10000) return json({ error: "O conteúdo ultrapassa 10.000 caracteres." }, 413);
     let normalizedSchedule = null;
     if (scheduledAt) {
       const date = new Date(scheduledAt);
@@ -2627,8 +2636,12 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
         "INSERT INTO publication_queue(id, channel, title, content, affiliate_url, scheduled_at, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
       ).bind(id, channel, title, content, affiliateUrl || null, normalizedSchedule, status, now, now).run();
     }
-    await record(env, "publication_draft_created", JSON.stringify({ id, channel, status, commerce_account_id: commerceAccountId || null }));
-    return json({ id, status, commerce_account_id: commerceAccountId || null, message: status === "queued" ? "Conteúdo agendado na fila interna. A publicação externa depende da conexão oficial do canal." : "Rascunho salvo na CENTRAL IA." }, 201);
+    await record(env, "publication_draft_created", JSON.stringify({ id, channel, status, commerce_account_id: commerceAccountId || null, affiliate_disclosure_added: affiliateDisclosureAdded }));
+    return json({
+      id, status, commerce_account_id: commerceAccountId || null,
+      affiliate_disclosure_added: affiliateDisclosureAdded,
+      message: (status === "queued" ? "Conteúdo agendado na fila interna. A publicação externa depende da conexão oficial do canal." : "Rascunho salvo na CENTRAL IA.") + (affiliateDisclosureAdded ? " A identificação do link de afiliado foi adicionada automaticamente." : "")
+    }, 201);
   }
 
   if (url.pathname.startsWith("/publications/") && url.pathname.endsWith("/status") && request.method === "POST") {
