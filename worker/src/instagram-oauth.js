@@ -153,7 +153,8 @@ async function exchangeCode(code, env) {
   const profileUrl = new URL("https://graph.instagram.com/me");
   profileUrl.searchParams.set("fields", "user_id,username");
   profileUrl.searchParams.set("access_token", accessToken);
-  const profile = await apiJson(await fetch(profileUrl, { signal: AbortSignal.timeout(15000) }), "Não foi possível validar o perfil profissional autorizado.");
+  const profileResponse = await apiJson(await fetch(profileUrl, { signal: AbortSignal.timeout(15000) }), "Não foi possível validar o perfil profissional autorizado.");
+  const profile = Array.isArray(profileResponse.data) ? (profileResponse.data[0] || {}) : profileResponse;
   const profileId = String(profile.user_id || profile.id || instagramUserId);
   if (profileId !== instagramUserId) throw new Error("O identificador do perfil retornado não corresponde à autorização.");
   return {
