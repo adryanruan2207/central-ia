@@ -833,6 +833,9 @@ test("Instagram renova token longo automaticamente antes do vencimento sem expor
   assert.match(oauth, /crypto\.subtle\.decrypt/);
   assert.match(oauth, /crypto\.subtle\.encrypt/);
   assert.match(oauth, /instagram_token_refreshed/);
+  assert.match(oauth, /instagram_token_refresh_attempted/);
+  assert.match(oauth, /refresh_cooldown/);
+  assert.match(oauth, /6 \* 60 \* 60 \* 1000/);
   assert.match(migration, /ADD COLUMN token_issued_at TEXT NOT NULL DEFAULT ''/);
   assert.match(worker, /refreshInstagramTokenIfDue\(env\)/);
   assert.match(worker, /instagram_token_reauthorization_alerted/);
