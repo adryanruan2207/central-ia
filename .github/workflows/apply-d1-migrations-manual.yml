@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "worker/migrations/**"
+      - ".github/workflows/apply-d1-migrations-manual.yml"
   workflow_dispatch:
     inputs:
       confirm:
