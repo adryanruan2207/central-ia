@@ -2688,6 +2688,39 @@ export default {
       // mantendo o monitoramento frequente sem aumentar a cadência de invocações.
       await runMinuteHealthAudit(env, now);
       await record(env, "scheduled_check", "Verificação automática da fila executada.");
+      // Alertas operacionais da fila de publicações: notificam apenas quando há itens
+      // realmente parados ou bloqueados, com deduplicação diária para evitar spam.
+      try {
+        const queueCutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+        const [overdue, failed, disconnected] = await Promise.all([
+          env.DB.prepare("SELECT COUNT(*) AS total FROM publication_queue WHERE status = 'queued' AND COALESCE(scheduled_at, created_at) < ?").bind(queueCutoff).first(),
+          env.DB.prepare("SELECT COUNT(*) AS total FROM publication_queue WHERE status = 'failed'").first(),
+          env.DB.prepare("SELECT COUNT(*) AS total FROM publication_queue WHERE status = 'needs_connection'").first()
+        ]);
+        const counts = {
+          queued_over_24h: Number(overdue?.total || 0),
+          failed: Number(failed?.total || 0),
+          needs_connection: Number(disconnected?.total || 0)
+        };
+        const totalAttention = counts.queued_over_24h + counts.failed + counts.needs_connection;
+        if (totalAttention > 0) {
+          const details = [];
+          if (counts.queued_over_24h) details.push(counts.queued_over_24h + " item(ns) na fila há mais de 24 horas");
+          if (counts.failed) details.push(counts.failed + " publicação(ões) com falha");
+          if (counts.needs_connection) details.push(counts.needs_connection + " item(ns) aguardando conexão oficial");
+          await notifyOwner(
+            env,
+            "publication-queue-attention:" + now.slice(0, 10),
+            "A fila de publicações precisa de atenção",
+            details.join("; ") + ". Consulte o painel operacional. A CENTRAL IA não tentará publicar por canais não autorizados.",
+            "warning"
+          );
+          await record(env, "publication_queue_attention_detected", JSON.stringify(counts));
+        }
+      } catch (error) {
+        await record(env, "publication_queue_monitor_failed", String(error?.message || "Falha ao monitorar a fila de publicações").slice(0, 220));
+      }
+
       if (env.AWIN_API_TOKEN && env.AWIN_PUBLISHER_ID) {
         try {
           const awinSync = await syncAwinTransactionSnapshot(env, now);
