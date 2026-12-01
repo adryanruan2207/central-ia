@@ -2520,6 +2520,28 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
     return json({ id, status: "research", message: "Oportunidade de produto cadastrada." }, 201);
   }
 
+  if (url.pathname === "/publications/overview" && request.method === "GET") {
+    const [grouped, attention] = await Promise.all([
+      env.DB.prepare("SELECT status, COUNT(*) AS total FROM publication_queue GROUP BY status").all(),
+      env.DB.prepare(
+        "SELECT SUM(CASE WHEN status = 'queued' AND COALESCE(scheduled_at, created_at) < ? THEN 1 ELSE 0 END) AS queued_over_24h, SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed, SUM(CASE WHEN status = 'needs_connection' THEN 1 ELSE 0 END) AS needs_connection, SUM(CASE WHEN status = 'draft' THEN 1 ELSE 0 END) AS drafts FROM publication_queue"
+      ).bind(new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()).first()
+    ]);
+    const counts = Object.fromEntries((grouped.results || []).map(row => [String(row.status || "unknown"), Number(row.total || 0)]));
+    const total = Object.values(counts).reduce((sum, value) => sum + value, 0);
+    return json({
+      total,
+      counts,
+      attention: {
+        queued_over_24h: Number(attention?.queued_over_24h || 0),
+        failed: Number(attention?.failed || 0),
+        needs_connection: Number(attention?.needs_connection || 0),
+        drafts: Number(attention?.drafts || 0)
+      },
+      notice: "Indicadores operacionais calculados a partir dos registros internos da fila. 'Publicado' só conta registros marcados como publicados; não representa alcance, cliques, vendas ou receita."
+    });
+  }
+
   if (url.pathname === "/publications" && request.method === "GET") {
     let accountColumnReady = true;
     try {
