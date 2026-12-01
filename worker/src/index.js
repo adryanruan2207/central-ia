@@ -3109,6 +3109,8 @@ export default {
               observed_price: product.observed_price,
               estimated_commission_per_sale: Number(product.estimated_payout.toFixed(2)),
               public_sales_signal: product.public_sales,
+              catalog_snapshot_at: product.research_snapshot_at,
+              catalog_snapshot_max_age_hours: 48,
               selection_score: Number(product.selection_score.toFixed(4)),
               ranking_position: selectedRank + 1,
               shortlist_size: shortlistCount,
