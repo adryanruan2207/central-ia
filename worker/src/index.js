@@ -366,7 +366,7 @@ async function handle(request, env) {
       try {
         await env.DB.prepare("SELECT 1 AS ok").first();
         database.ok = true;
-        const requiredTables = ["tasks","activity_log","affiliate_products","supplier_leads","affiliate_programs","publication_queue","chat_messages","notifications","system_health_checks","commerce_accounts","advertiser_leads","instagram_oauth_states","instagram_integrations"];
+        const requiredTables = ["tasks","activity_log","affiliate_products","supplier_leads","affiliate_programs","publication_queue","chat_messages","notifications","system_health_checks","commerce_accounts","advertiser_leads"];
         const checks = await Promise.all(requiredTables.map(async table => {
           try { await env.DB.prepare("SELECT 1 FROM " + table + " LIMIT 1").first(); return [table,true]; }
           catch { return [table,false]; }

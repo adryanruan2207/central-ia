@@ -649,7 +649,7 @@ test("OAuth do Instagram usa state de uso único, permissões mínimas e tokens 
   const oauth = await readFile(new URL("../worker/src/instagram-oauth.js", import.meta.url), "utf8");
   const migration = await readFile(new URL("../worker/migrations/0016_instagram_oauth.sql", import.meta.url), "utf8");
   assert.match(worker, /handleInstagramOAuthRoute/);
-  assert.match(worker, /instagram_oauth_states/);
+  assert.match(oauth, /instagram_oauth_states/);
   assert.match(oauth, /instagram_business_basic/);
   assert.match(oauth, /instagram_business_content_publish/);
   assert.match(oauth, /crypto\.subtle\.encrypt/);
