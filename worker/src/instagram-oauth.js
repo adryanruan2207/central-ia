@@ -41,7 +41,7 @@ async function decryptToken(encryptedValue, env) {
 }
 
 export async function refreshInstagramTokenIfDue(env, nowMs = Date.now()) {
-  if (!env.DB || !(await credentialsReady(env))) return { skipped: true, reason: "configuration_missing" };
+  if (!env.DB || !(await encryptionKey(env))) return { status: "configuration_required", reason: "encryption_key_missing" };
   let row;
   try {
     row = await env.DB.prepare(
