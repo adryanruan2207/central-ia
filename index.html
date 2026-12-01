@@ -2474,6 +2474,15 @@ document.getElementById('copy-diagnostic')?.addEventListener('click',async()=>{
     const save=document.createElement('button');save.type='button';save.className='secondary';save.textContent='Atualizar etapa';
     save.addEventListener('click',async()=>{save.disabled=true;try{const res=await fetch(api+'/advertisers/leads/'+encodeURIComponent(lead.id)+'/status',{method:'POST',headers:headers(),body:JSON.stringify({status:select.value})});const result=await res.json().catch(()=>({}));if(!res.ok)throw Error(result.error||'Falha ao atualizar.');await load();}catch(error){save.textContent=error.message||'Erro';}finally{save.disabled=false;}});
     controls.append(select,save);
+    const proposalButton=document.createElement('button');proposalButton.type='button';proposalButton.className='secondary';proposalButton.textContent='Preparar rascunho';
+    const proposalBox=document.createElement('div');proposalBox.style.cssText='display:none;margin-top:10px';
+    const proposalText=document.createElement('textarea');proposalText.readOnly=true;proposalText.rows=16;proposalText.style.cssText='width:100%;padding:10px;border-radius:9px;background:#171717;border:1px solid #555;color:#fff;white-space:pre-wrap';
+    const proposalCopy=document.createElement('button');proposalCopy.type='button';proposalCopy.className='secondary';proposalCopy.textContent='Copiar proposta';
+    proposalCopy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(proposalText.value);proposalCopy.textContent='Copiada';}catch{proposalText.focus();proposalText.select();proposalCopy.textContent='Texto selecionado para copiar';}});
+    proposalBox.append(proposalText,proposalCopy);
+    proposalButton.addEventListener('click',async()=>{proposalButton.disabled=true;proposalButton.textContent='Preparando…';try{const res=await fetch(api+'/advertisers/leads/'+encodeURIComponent(lead.id)+'/proposal-draft',{method:'POST',headers:headers(),body:JSON.stringify({})});const result=await res.json().catch(()=>({}));if(!res.ok)throw Error(result.error||'Falha ao preparar proposta.');proposalText.value=result.proposal||'';proposalBox.style.display='block';proposalButton.textContent='Rascunho pronto';await load();}catch(error){proposalButton.textContent=error.message||'Erro ao preparar';}finally{proposalButton.disabled=false;}});
+    controls.append(proposalButton);
+    card.append(proposalBox);
     if(lead.contact_url){const link=document.createElement('a');link.href=lead.contact_url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Página de contato';controls.append(link);}
     if(lead.source_url){const source=document.createElement('a');source.href=lead.source_url;source.target='_blank';source.rel='noopener noreferrer';source.textContent='Fonte';controls.append(source);}
     const status=document.createElement('small');status.style.display='block';status.style.marginTop='8px';status.textContent='Etapa: '+stageName(lead.status)+' · Atualizado: '+new Date(lead.updated_at).toLocaleDateString('pt-BR');
