@@ -3062,22 +3062,35 @@ export default {
         try {
           const commissionVerificationCutoff = new Date(Date.parse(now) - 7 * 24 * 60 * 60 * 1000).toISOString();
           const eligibleRows = await env.DB.prepare(
-            "SELECT p.id, p.name, p.marketplace, p.product_url, p.affiliate_url, p.commission_rate, p.commission_source_url, p.notes, p.updated_at, a.name AS program_name FROM affiliate_products p JOIN affiliate_programs a ON a.id = p.affiliate_program_id WHERE p.status IN ('ready', 'approved') AND a.status = 'approved' AND LOWER(a.name) LIKE '%awin%' AND p.affiliate_url LIKE 'https://%' AND p.product_url LIKE 'https://%' AND p.commission_rate IS NOT NULL AND p.commission_rate > 0 AND p.commission_rate <= 100 AND p.commission_source_url LIKE 'https://%' AND EXISTS (SELECT 1 FROM activity_log v WHERE v.event = 'awin_product_commission_verified' AND json_valid(v.details) AND json_extract(v.details, '$.product_id') = p.id AND CAST(json_extract(v.details, '$.commission_rate') AS REAL) = p.commission_rate AND v.created_at >= ? AND v.created_at <= ?)"
+            "SELECT p.id, p.name, p.marketplace, p.product_url, p.affiliate_url, p.commission_rate, p.commission_source_url, p.notes, p.updated_at, a.name AS program_name, (SELECT r.details FROM activity_log r WHERE r.event = 'affiliate_product_researched' AND json_valid(r.details) AND json_extract(r.details, '$.product_id') = p.id ORDER BY r.created_at DESC LIMIT 1) AS latest_research_details, (SELECT MAX(r.created_at) FROM activity_log r WHERE r.event = 'affiliate_product_researched' AND json_valid(r.details) AND json_extract(r.details, '$.product_id') = p.id) AS last_researched_at FROM affiliate_products p JOIN affiliate_programs a ON a.id = p.affiliate_program_id WHERE p.status IN ('ready', 'approved') AND a.status = 'approved' AND LOWER(a.name) LIKE '%awin%' AND p.affiliate_url LIKE 'https://%' AND p.product_url LIKE 'https://%' AND p.commission_rate IS NOT NULL AND p.commission_rate > 0 AND p.commission_rate <= 100 AND p.commission_source_url LIKE 'https://%' AND EXISTS (SELECT 1 FROM activity_log v WHERE v.event = 'awin_product_commission_verified' AND json_valid(v.details) AND json_extract(v.details, '$.product_id') = p.id AND CAST(json_extract(v.details, '$.commission_rate') AS REAL) = p.commission_rate AND v.created_at >= ? AND v.created_at <= ?)"
           ).bind(commissionVerificationCutoff, now).all();
           const rankedProducts = (eligibleRows.results || []).map(candidate => {
-            const notes = String(candidate.notes || "");
-            const priceMatch = notes.match(/Preço observado:\s*([0-9]+(?:[.,][0-9]{1,2})?)/i);
-            const salesMatch = notes.match(/Vendas informadas pelo anúncio:\s*([0-9]+)/i);
-            const observedPrice = priceMatch ? Number(priceMatch[1].replace(",", ".")) : null;
-            const publicSales = salesMatch ? Number(salesMatch[1]) : 0;
+            let research = null;
+            try { research = JSON.parse(candidate.latest_research_details || "null"); } catch {}
+            const researchAt = Date.parse(candidate.last_researched_at || "");
+            const researchAgeMs = Date.now() - researchAt;
+            // Preço e vendas de catálogo são voláteis. Só entram no ranking se vierem
+            // de uma captura real das últimas 48h; nunca usar notas históricas como dado atual.
+            const snapshotFresh = Boolean(
+              research &&
+              Number.isFinite(researchAt) &&
+              researchAgeMs >= 0 &&
+              researchAgeMs <= 48 * 60 * 60 * 1000
+            );
+            const observedPrice = snapshotFresh && research.observed_price !== null
+              ? Number(research.observed_price)
+              : null;
+            const publicSales = snapshotFresh && research.observed_sales !== null
+              ? Number(research.observed_sales)
+              : null;
             const rate = Number(candidate.commission_rate);
             const estimatedPayout = Number.isFinite(observedPrice) && observedPrice > 0
               ? observedPrice * rate / 100
               : 0;
-            const demandMultiplier = 1 + Math.min(0.6, Math.log10(Math.max(0, publicSales) + 1) * 0.15);
+            const demandMultiplier = 1 + Math.min(0.6, Math.log10(Math.max(0, Number(publicSales) || 0) + 1) * 0.15);
             const score = estimatedPayout > 0 ? estimatedPayout * demandMultiplier : 0;
-            return { ...candidate, observed_price: observedPrice, public_sales: publicSales, estimated_payout: estimatedPayout, selection_score: score };
-          }).filter(candidate => Number.isFinite(candidate.observed_price) && candidate.observed_price > 0 && candidate.estimated_payout > 0)
+            return { ...candidate, observed_price: observedPrice, public_sales: publicSales, research_snapshot_at: snapshotFresh ? candidate.last_researched_at : null, research_snapshot_fresh: snapshotFresh, estimated_payout: estimatedPayout, selection_score: score };
+          }).filter(candidate => candidate.research_snapshot_fresh && Number.isFinite(candidate.observed_price) && candidate.observed_price > 0 && candidate.estimated_payout > 0)
           .sort((a, b) =>
             b.selection_score - a.selection_score ||
             Number(b.commission_rate) - Number(a.commission_rate) ||
@@ -3096,6 +3109,8 @@ export default {
               observed_price: product.observed_price,
               estimated_commission_per_sale: Number(product.estimated_payout.toFixed(2)),
               public_sales_signal: product.public_sales,
+              catalog_snapshot_at: product.research_snapshot_at,
+              catalog_snapshot_max_age_hours: 48,
               selection_score: Number(product.selection_score.toFixed(4)),
               ranking_position: selectedRank + 1,
               shortlist_size: shortlistCount,

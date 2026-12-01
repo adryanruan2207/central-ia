@@ -412,8 +412,13 @@ test("seleção automática de afiliados compara comissão com valor estimado e 
   const section = worker.slice(start, start + 5200);
   assert.match(section, /commission_rate > 0 AND p\.commission_rate <= 100/);
   assert.match(section, /Number\.isFinite\(candidate\.observed_price\) && candidate\.observed_price > 0 && candidate\.estimated_payout > 0/);
-  assert.match(section, /Preço observado/);
-  assert.match(section, /Vendas informadas pelo anúncio/);
+  assert.match(section, /latest_research_details/);
+  assert.match(section, /last_researched_at/);
+  assert.match(section, /48 \* 60 \* 60 \* 1000/);
+  assert.match(section, /research_snapshot_fresh/);
+  assert.match(section, /research\.observed_price/);
+  assert.match(section, /research\.observed_sales/);
+  assert.match(section, /catalog_snapshot_at/);
   assert.match(section, /estimatedPayout/);
   assert.match(section, /demandMultiplier/);
   assert.match(section, /estimated_commission_per_sale/);
