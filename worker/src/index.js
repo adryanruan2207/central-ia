@@ -1,4 +1,5 @@
 import { validateWranglerCandidate } from "./config-validation.js";
+import { handleInstagramOAuthRoute } from "./instagram-oauth.js";
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
@@ -356,13 +357,16 @@ async function testTavilyConnectivity(env, query) {
 async function handle(request, env) {
   const url = new URL(request.url);
   if (request.method === "OPTIONS") return new Response(null, { status: 204 });
+  if (url.pathname === "/integrations/instagram/oauth/callback" && request.method === "GET") {
+    return await handleInstagramOAuthRoute(request, env, url);
+  }
   if (url.pathname === "/health" && request.method === "GET") {
     let database = {configured:Boolean(env.DB),ok:false,tables:{}};
     if (env.DB) {
       try {
         await env.DB.prepare("SELECT 1 AS ok").first();
         database.ok = true;
-        const requiredTables = ["tasks","activity_log","affiliate_products","supplier_leads","affiliate_programs","publication_queue","chat_messages","notifications","system_health_checks","commerce_accounts","advertiser_leads"];
+        const requiredTables = ["tasks","activity_log","affiliate_products","supplier_leads","affiliate_programs","publication_queue","chat_messages","notifications","system_health_checks","commerce_accounts","advertiser_leads","instagram_oauth_states","instagram_integrations"];
         const checks = await Promise.all(requiredTables.map(async table => {
           try { await env.DB.prepare("SELECT 1 FROM " + table + " LIMIT 1").first(); return [table,true]; }
           catch { return [table,false]; }
@@ -1801,26 +1805,8 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
     return json({ id, status, message: "Etapa comercial atualizada. A mudança não envia mensagens nem firma contratos." });
   }
 
-  if (url.pathname === "/integrations/instagram/readiness" && request.method === "GET") {
-    const appIdConfigured = Boolean(String(env.META_APP_ID || "").trim());
-    const appSecretConfigured = Boolean(String(env.META_APP_SECRET || "").trim());
-    return json({
-      platform: "instagram",
-      stage: "oauth_preflight",
-      oauth_implemented: false,
-      authorization_available: false,
-      publication_enabled: false,
-      credentials: {
-        meta_app_id_configured: appIdConfigured,
-        meta_app_secret_configured: appSecretConfigured
-      },
-      missing_configuration: [
-        ...(!appIdConfigured ? ["ID do aplicativo Meta"] : []),
-        ...(!appSecretConfigured ? ["Segredo do aplicativo Meta"] : []),
-        "Fluxo OAuth oficial, callback seguro e armazenamento protegido de tokens ainda precisam ser implementados"
-      ],
-      message: "Pré-verificação de configuração. Nenhuma conta foi conectada e nenhuma publicação externa está habilitada."
-    });
+  if (url.pathname.startsWith("/integrations/instagram/")) {
+    return await handleInstagramOAuthRoute(request, env, url, bearer);
   }
 
   if (url.pathname === "/commerce/accounts" && request.method === "GET") {

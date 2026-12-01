@@ -645,20 +645,26 @@ test("painel comercial usa sessão autenticada e não solicita credenciais exter
 });
 
 
-test("pré-verificação do Instagram revela apenas presença das credenciais e mantém OAuth/publicação bloqueados", () => {
-  const start = worker.indexOf('if (url.pathname === "/integrations/instagram/readiness" && request.method === "GET")');
-  const end = worker.indexOf('if (url.pathname === "/commerce/accounts" && request.method === "GET")', start);
-  assert.notEqual(start, -1);
-  const route = worker.slice(start, end);
-  assert.match(route, /Boolean\(String\(env\.META_APP_ID/);
-  assert.match(route, /Boolean\(String\(env\.META_APP_SECRET/);
-  assert.match(route, /oauth_implemented: false/);
-  assert.match(route, /authorization_available: false/);
-  assert.match(route, /publication_enabled: false/);
-  assert.doesNotMatch(route, /env\.META_APP_SECRET\s*[,}]/);
-  assert.match(ui, /id="instagram-integration-readiness"/);
-  assert.match(ui, /OAuth oficial e callback seguro/);
-  assert.match(ui, /Nenhuma conta foi conectada|a conta ainda não está conectada/i);
+test("OAuth do Instagram usa state de uso único, permissões mínimas e tokens cifrados", async () => {
+  const oauth = await readFile(new URL("../worker/src/instagram-oauth.js", import.meta.url), "utf8");
+  const migration = await readFile(new URL("../worker/migrations/0016_instagram_oauth.sql", import.meta.url), "utf8");
+  assert.match(worker, /handleInstagramOAuthRoute/);
+  assert.match(worker, /instagram_oauth_states/);
+  assert.match(oauth, /instagram_business_basic/);
+  assert.match(oauth, /instagram_business_content_publish/);
+  assert.match(oauth, /crypto\.subtle\.encrypt/);
+  assert.match(oauth, /crypto\.subtle\.digest\("SHA-256"/);
+  assert.match(oauth, /consumed_at IS NULL/);
+  assert.match(oauth, /oauth\/callback/);
+  assert.match(oauth, /ig_exchange_token/);
+  assert.match(oauth, /publication_enabled: false/);
+  assert.doesNotMatch(oauth, /console\.(log|error).*token/i);
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS instagram_oauth_states/);
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS instagram_integrations/);
+  assert.match(ui, /instagram-connect-button/);
+  assert.match(ui, /instagram-disconnect-button/);
+  assert.match(ui, /authorization_url/);
+  assert.match(ui, /A publicação externa continua desativada/);
 });
 
 test("cadastro comercial não permite forjar conexão, aprovação ou permissões", () => {
