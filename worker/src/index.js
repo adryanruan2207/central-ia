@@ -1703,7 +1703,12 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
       const campaignFit = /(criador|influenciador|influencer|patroc[ií]n|publ[ií]c|v[ií]deo|conte[uú]do|afiliad)/i.test(String(lead.campaign_type || "") + " " + String(lead.notes || ""));
       let score = 20 + (productFit ? 35 : 0) + (partnershipEvidence ? 20 : 0) + (campaignFit ? 15 : 0) + (lead.source_url ? 5 : 0) + (lead.contact_url || lead.contact_email ? 5 : 0);
       score = Math.max(0, Math.min(100, score));
-      return { ...lead, fit_score: score, fit_priority: score >= 70 ? "alta" : score >= 45 ? "média" : "baixa" };
+      const readinessMissing = [];
+      if (!lead.source_url) readinessMissing.push("fonte pública da oportunidade");
+      if (!lead.contact_url && !lead.contact_email) readinessMissing.push("canal oficial de contato");
+      if (!lead.category) readinessMissing.push("categoria da marca");
+      if (!lead.campaign_type) readinessMissing.push("formato de campanha");
+      return { ...lead, fit_score: score, fit_priority: score >= 70 ? "alta" : score >= 45 ? "média" : "baixa", proposal_readiness: Math.round(((4 - readinessMissing.length) / 4) * 100), proposal_missing: readinessMissing };
     }).sort((a,b) => b.fit_score - a.fit_score || String(b.updated_at).localeCompare(String(a.updated_at)));
     return json({ leads, summary, scoring: "heuristica_transparente_v1", notice: "Pontuação indicativa baseada apenas nos dados e evidências registrados; não representa interesse, orçamento, aprovação ou probabilidade garantida de parceria. Nenhum contato foi enviado e nenhum contrato foi firmado automaticamente." });
   }
@@ -1736,6 +1741,47 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
       .bind(id, company, brand, contact, email, safeContactUrl, category, campaignType, budgetValue, safeSourceUrl, notes, now, now).run();
     await record(env, "advertiser_lead_created", JSON.stringify({ id, company_name: company, brand_name: brand, status: "researching" }));
     return json({ id, status: "researching", message: "Oportunidade comercial registrada. Nenhuma mensagem foi enviada à empresa." }, 201);
+  }
+
+  if (url.pathname.startsWith("/advertisers/leads/") && url.pathname.endsWith("/proposal-draft") && request.method === "POST") {
+    const parts = url.pathname.split("/");
+    const id = (parts[3] || "").slice(0, 80);
+    if (!id) return json({ error: "Oportunidade inválida." }, 400);
+    const lead = await env.DB.prepare("SELECT id, company_name, brand_name, contact_name, contact_email, contact_url, category, campaign_type, source_url, notes FROM advertiser_leads WHERE id = ?").bind(id).first();
+    if (!lead) return json({ error: "Oportunidade não encontrada." }, 404);
+    const brand = String(lead.brand_name || lead.company_name || "sua marca").trim();
+    const category = String(lead.category || "a categoria de atuação da marca").trim();
+    const campaign = String(lead.campaign_type || "uma ação de conteúdo e divulgação").trim();
+    const contact = String(lead.contact_name || "Equipe de parcerias").trim();
+    const source = lead.source_url || lead.contact_url || "";
+    const proposal = [
+      "ASSUNTO: Possibilidade de parceria de conteúdo — Mundo Útil",
+      "",
+      "Olá, " + contact + ".",
+      "",
+      "Somos o Mundo Útil, um canal de conteúdo e recomendações voltado a apresentar produtos, novidades e soluções úteis para o dia a dia.",
+      "",
+      "Identificamos publicamente a " + brand + " como uma possível parceira alinhada à categoria " + category + ". Gostaríamos de avaliar uma colaboração no formato " + campaign + ", com foco em apresentar a marca e seus produtos de forma clara, útil e transparente ao público.",
+      "",
+      "A proposta inicial é conversar sobre objetivos da campanha, produtos prioritários, formatos de conteúdo, calendário, critérios de aprovação e indicadores de resultado. O escopo, os valores e as entregas serão definidos em conjunto, após conhecermos as necessidades da marca.",
+      "",
+      "Podemos compartilhar um plano de conteúdo e uma proposta comercial detalhada após confirmar o interesse e receber as orientações da equipe responsável?",
+      "",
+      "Atenciosamente,",
+      "Equipe Mundo Útil",
+      "",
+      "PONTOS A COMPLETAR ANTES DO ENVIO:",
+      "- Confirmar o canal oficial e o destinatário correto.",
+      "- Inserir dados reais e atuais de audiência e desempenho, quando disponíveis.",
+      "- Definir entregas, prazos, direitos de uso e remuneração somente após negociação.",
+      "- Revisar a proposta e obter aprovação explícita do responsável pelo Mundo Útil.",
+      "",
+      "Fonte pública consultada: " + (source || "não registrada"),
+      "Observação interna: rascunho preliminar; não representa contato realizado, aceite, orçamento ou compromisso."
+    ].join("\n");
+    await env.DB.prepare("UPDATE advertiser_leads SET status = 'proposal_ready', updated_at = ? WHERE id = ?").bind(new Date().toISOString(), id).run();
+    await record(env, "advertiser_proposal_draft_created", JSON.stringify({ id, brand_name: brand, source_url: source, external_message_sent: false }));
+    return json({ id, status: "proposal_ready", proposal, message: "Rascunho preparado para revisão. Nenhuma mensagem foi enviada." });
   }
 
   if (url.pathname.startsWith("/advertisers/leads/") && url.pathname.endsWith("/status") && request.method === "POST") {
