@@ -2709,6 +2709,8 @@ export default {
       // mantendo o monitoramento frequente sem aumentar a cadência de invocações.
       await runMinuteHealthAudit(env, now);
 
+      await record(env, "scheduled_check", "Verificação automática da fila executada.");
+
       // Renova tokens long-lived do Instagram antes do vencimento; não publica nem acessa conteúdo.
       try {
         const refresh = await refreshInstagramTokenIfDue(env);
@@ -2734,7 +2736,6 @@ export default {
         await record(env, "instagram_token_refresh_failed", String(error?.message || "Falha na renovação do token").slice(0, 180));
       }
 
-      await record(env, "scheduled_check", "Verificação automática da fila executada.");
       // Alertas operacionais da fila de publicações: notificam apenas quando há itens
       // realmente parados ou bloqueados, com deduplicação diária para evitar spam.
       try {
