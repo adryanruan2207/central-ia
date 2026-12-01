@@ -820,3 +820,24 @@ test("pesquisa automática de fornecedores fica pausada enquanto afiliados é a 
   assert.doesNotMatch(scheduled, /automatic_supplier_discovery/);
   assert.match(worker, /url\.pathname === "\/affiliates\/suppliers"/);
 });
+
+
+test("Instagram renova token longo automaticamente antes do vencimento sem expor credenciais", async () => {
+  const oauth = await readFile(new URL("../worker/src/instagram-oauth.js", import.meta.url), "utf8");
+  const migration = await readFile(new URL("../worker/migrations/0017_instagram_token_issued_at.sql", import.meta.url), "utf8");
+  assert.match(oauth, /export async function refreshInstagramTokenIfDue/);
+  assert.match(oauth, /https:\/\/graph\.instagram\.com\/refresh_access_token/);
+  assert.match(oauth, /grant_type", "ig_refresh_token"/);
+  assert.match(oauth, /expiresAt - nowMs > 7 \* 24 \* 60 \* 60 \* 1000/);
+  assert.match(oauth, /nowMs - issuedAt < 24 \* 60 \* 60 \* 1000/);
+  assert.match(oauth, /crypto\.subtle\.decrypt/);
+  assert.match(oauth, /crypto\.subtle\.encrypt/);
+  assert.match(oauth, /instagram_token_refreshed/);
+  assert.match(oauth, /instagram_token_refresh_attempted/);
+  assert.match(oauth, /refresh_cooldown/);
+  assert.match(oauth, /6 \* 60 \* 60 \* 1000/);
+  assert.match(migration, /ADD COLUMN token_issued_at TEXT NOT NULL DEFAULT ''/);
+  assert.match(worker, /refreshInstagramTokenIfDue\(env\)/);
+  assert.match(worker, /instagram_token_reauthorization_alerted/);
+  assert.doesNotMatch(oauth, /console\.(log|error).*token/i);
+});

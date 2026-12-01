@@ -27,6 +27,81 @@ async function encryptToken(token, env) {
   const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(token));
   return base64url(iv) + "." + base64url(encrypted);
 }
+
+async function decryptToken(encryptedValue, env) {
+  const key = await encryptionKey(env);
+  if (!key) throw new Error("Chave de criptografia ausente ou inválida.");
+  const [ivPart, dataPart, extra] = String(encryptedValue || "").split(".");
+  if (!ivPart || !dataPart || extra) throw new Error("Token armazenado em formato inválido.");
+  const iv = fromBase64url(ivPart);
+  const ciphertext = fromBase64url(dataPart);
+  if (iv.length !== 12 || ciphertext.length < 16) throw new Error("Token armazenado em formato inválido.");
+  const clear = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ciphertext);
+  return new TextDecoder().decode(clear);
+}
+
+export async function refreshInstagramTokenIfDue(env, nowMs = Date.now()) {
+  if (!env.DB || !(await credentialsReady(env))) return { skipped: true, reason: "configuration_missing" };
+  let row;
+  try {
+    row = await env.DB.prepare(
+      "SELECT instagram_user_id, username, encrypted_access_token, token_expires_at, token_issued_at FROM instagram_integrations WHERE platform = 'instagram' LIMIT 1"
+    ).first();
+  } catch { return { skipped: true, reason: "schema_unavailable" }; }
+  if (!row) return { skipped: true, reason: "not_connected" };
+
+  const expiresAt = Date.parse(row.token_expires_at || "");
+  const issuedAt = Date.parse(row.token_issued_at || "");
+  if (!Number.isFinite(expiresAt) || !Number.isFinite(issuedAt)) {
+    return { status: "reauthorization_required", reason: "token_metadata_invalid" };
+  }
+  if (expiresAt <= nowMs) return { status: "reauthorization_required", reason: "token_expired" };
+  if (expiresAt - nowMs > 7 * 24 * 60 * 60 * 1000) return { skipped: true, reason: "not_due" };
+  if (nowMs - issuedAt < 24 * 60 * 60 * 1000) return { skipped: true, reason: "minimum_token_age_not_reached" };
+  const lastAttempt = await env.DB.prepare(
+    "SELECT created_at FROM activity_log WHERE event = 'instagram_token_refresh_attempted' ORDER BY created_at DESC LIMIT 1"
+  ).first();
+  const lastAttemptAt = Date.parse(lastAttempt?.created_at || "");
+  if (Number.isFinite(lastAttemptAt) && nowMs - lastAttemptAt < 6 * 60 * 60 * 1000) {
+    return { skipped: true, reason: "refresh_cooldown" };
+  }
+  await env.DB.prepare("INSERT INTO activity_log(event, details, created_at) VALUES (?, ?, ?)")
+    .bind("instagram_token_refresh_attempted", JSON.stringify({ instagram_user_id: row.instagram_user_id }), new Date(nowMs).toISOString()).run();
+
+  try {
+    const accessToken = await decryptToken(row.encrypted_access_token, env);
+    const endpoint = new URL("https://graph.instagram.com/refresh_access_token");
+    endpoint.searchParams.set("grant_type", "ig_refresh_token");
+    endpoint.searchParams.set("access_token", accessToken);
+    const response = await fetch(endpoint.toString(), { signal: AbortSignal.timeout(15000) });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || payload.error || payload.error_type) {
+      const status = Number(response.status);
+      return {
+        status: status === 400 || status === 401 || status === 403 ? "reauthorization_required" : "retry_later",
+        reason: "meta_refresh_rejected",
+        http_status: status
+      };
+    }
+    const refreshedToken = String(payload.access_token || "");
+    const expiresIn = Number(payload.expires_in);
+    if (!refreshedToken || !Number.isFinite(expiresIn) || expiresIn <= 0) {
+      return { status: "retry_later", reason: "invalid_refresh_response" };
+    }
+    const timestamp = new Date(nowMs).toISOString();
+    const encrypted = await encryptToken(refreshedToken, env);
+    const newExpiry = new Date(nowMs + expiresIn * 1000).toISOString();
+    await env.DB.prepare(
+      "UPDATE instagram_integrations SET encrypted_access_token = ?, token_expires_at = ?, token_issued_at = ?, updated_at = ? WHERE platform = 'instagram' AND instagram_user_id = ?"
+    ).bind(encrypted, newExpiry, timestamp, timestamp, row.instagram_user_id).run();
+    await env.DB.prepare("INSERT INTO activity_log(event, details, created_at) VALUES (?, ?, ?)")
+      .bind("instagram_token_refreshed", JSON.stringify({ instagram_user_id: row.instagram_user_id, username: row.username, token_expires_at: newExpiry }), timestamp).run();
+    return { status: "refreshed", token_expires_at: newExpiry };
+  } catch {
+    return { status: "retry_later", reason: "refresh_transport_or_storage_error" };
+  }
+}
+
 function appRedirect(status) {
   const target = new URL(APP_URL);
   target.searchParams.set("instagram_connection", status);
@@ -110,8 +185,8 @@ export async function handleInstagramOAuthRoute(request, env, url, sessionToken 
       const connection = await exchangeCode(code, env);
       const encryptedToken = await encryptToken(connection.token, env);
       await env.DB.prepare(
-        "INSERT INTO instagram_integrations(platform, instagram_user_id, username, encrypted_access_token, scopes_json, token_expires_at, connected_at, updated_at) VALUES ('instagram', ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(platform) DO UPDATE SET instagram_user_id = excluded.instagram_user_id, username = excluded.username, encrypted_access_token = excluded.encrypted_access_token, scopes_json = excluded.scopes_json, token_expires_at = excluded.token_expires_at, connected_at = excluded.connected_at, updated_at = excluded.updated_at"
-      ).bind(connection.instagramUserId, connection.username, encryptedToken, JSON.stringify(connection.scopes), connection.expiresAt, now, now).run();
+        "INSERT INTO instagram_integrations(platform, instagram_user_id, username, encrypted_access_token, scopes_json, token_expires_at, token_issued_at, connected_at, updated_at) VALUES ('instagram', ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(platform) DO UPDATE SET instagram_user_id = excluded.instagram_user_id, username = excluded.username, encrypted_access_token = excluded.encrypted_access_token, scopes_json = excluded.scopes_json, token_expires_at = excluded.token_expires_at, token_issued_at = excluded.token_issued_at, connected_at = excluded.connected_at, updated_at = excluded.updated_at"
+      ).bind(connection.instagramUserId, connection.username, encryptedToken, JSON.stringify(connection.scopes), connection.expiresAt, now, now, now).run();
       await env.DB.prepare("INSERT INTO activity_log(event, details, created_at) VALUES (?, ?, ?)")
         .bind("instagram_oauth_connected", JSON.stringify({ instagram_user_id: connection.instagramUserId, username: connection.username, scopes: connection.scopes, token_expires_at: connection.expiresAt }), now).run();
       return appRedirect("success");
