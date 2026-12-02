@@ -539,7 +539,7 @@ test("teste de conectividade Tavily só aprova quando há fontes HTTPS utilizáv
 test("health diferencia configuração de conectividade real e exige auditoria recente", () => {
   const start = worker.indexOf('if (url.pathname === "/health" && request.method === "GET")');
   assert.notEqual(start, -1);
-  const section = worker.slice(start, start + 3600);
+  const section = worker.slice(start, start + 5200);
   assert.match(section, /system_health_checks ORDER BY checked_at DESC LIMIT 1/);
   assert.match(section, /auditAgeMs <= 15 \* 60 \* 1000/);
   assert.match(section, /auditedOK\("workers_ai"\)/);

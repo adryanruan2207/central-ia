@@ -19,3 +19,14 @@ test("health diagnostics include all Awin feed and commission schema tables", ()
     assert.ok(worker.includes("FROM "+table), "scheduled audit must query "+table);
   }
 });
+
+
+test("health diagnostics verify every column required by the affiliate products list", () => {
+  const columns = ["id","name","marketplace","product_url","affiliate_url","affiliate_program_id","commission_rate","notes","status","created_at","updated_at"];
+  for (const column of columns) {
+    assert.ok(worker.includes('"'+column+'"'), "health endpoint must verify "+column);
+  }
+  assert.match(worker, /PRAGMA table_info\(affiliate_products\)/);
+  assert.match(worker, /missing_product_columns/);
+  assert.match(worker, /SELECT id, name, marketplace, product_url, affiliate_url, affiliate_program_id, commission_rate, notes, status, created_at, updated_at FROM affiliate_products LIMIT 1/);
+});
