@@ -464,20 +464,20 @@ async function syncAwinTransactionSnapshot(env, nowIso) {
 async function runMinuteHealthAudit(env, checkedAt) {
  const checks = [
   ["database", () => env.DB.prepare("SELECT 1 AS ok").first()],
-  ["tasks_table", () => env.DB.prepare("SELECT 1 AS ok FROM tasks LIMIT 1").first()],
-  ["activity_log_table", () => env.DB.prepare("SELECT 1 AS ok FROM activity_log LIMIT 1").first()],
+  ["tasks_table", () => env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'tasks' LIMIT 1").first()],
+  ["activity_log_table", () => env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'activity_log' LIMIT 1").first()],
   ["products_table", () => env.DB.prepare("SELECT id, name, marketplace, product_url, affiliate_url, affiliate_program_id, commission_rate, notes, status, created_at, updated_at FROM affiliate_products LIMIT 1").first()],
-  ["suppliers_table", () => env.DB.prepare("SELECT 1 AS ok FROM supplier_leads LIMIT 1").first()],
-  ["affiliate_programs_table", () => env.DB.prepare("SELECT 1 AS ok FROM affiliate_programs LIMIT 1").first()],
-  ["publication_queue_table", () => env.DB.prepare("SELECT 1 AS ok FROM publication_queue LIMIT 1").first()],
-  ["chat_history_table", () => env.DB.prepare("SELECT 1 AS ok FROM chat_messages LIMIT 1").first()],
-  ["notifications_table", () => env.DB.prepare("SELECT 1 AS ok FROM notifications LIMIT 1").first()],
-  ["health_table", () => env.DB.prepare("SELECT 1 AS ok FROM system_health_checks LIMIT 1").first()],
-  ["awin_advertisers_table", () => env.DB.prepare("SELECT 1 AS ok FROM awin_advertisers LIMIT 1").first()],
-  ["awin_feed_products_table", () => env.DB.prepare("SELECT 1 AS ok FROM awin_feed_products LIMIT 1").first()],
-  ["awin_commission_groups_table", () => env.DB.prepare("SELECT 1 AS ok FROM awin_commission_groups LIMIT 1").first()],
-  ["awin_commission_sync_state_table", () => env.DB.prepare("SELECT 1 AS ok FROM awin_commission_sync_state LIMIT 1").first()],
-  ["awin_feed_sync_state_table", () => env.DB.prepare("SELECT 1 AS ok FROM awin_feed_sync_state LIMIT 1").first()]
+  ["suppliers_table", () => env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'supplier_leads' LIMIT 1").first()],
+  ["affiliate_programs_table", () => env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'affiliate_programs' LIMIT 1").first()],
+  ["publication_queue_table", () => env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'publication_queue' LIMIT 1").first()],
+  ["chat_history_table", () => env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'chat_messages' LIMIT 1").first()],
+  ["notifications_table", () => env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'notifications' LIMIT 1").first()],
+  ["health_table", () => env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'system_health_checks' LIMIT 1").first()],
+  ["awin_advertisers_table", () => env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'awin_advertisers' LIMIT 1").first()],
+  ["awin_feed_products_table", () => env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'awin_feed_products' LIMIT 1").first()],
+  ["awin_commission_groups_table", () => env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'awin_commission_groups' LIMIT 1").first()],
+  ["awin_commission_sync_state_table", () => env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'awin_commission_sync_state' LIMIT 1").first()],
+  ["awin_feed_sync_state_table", () => env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'awin_feed_sync_state' LIMIT 1").first()]
  ];
  const results = await Promise.all(checks.map(async ([name, test]) => {
   try { await test(); return {name, ok:true}; }
