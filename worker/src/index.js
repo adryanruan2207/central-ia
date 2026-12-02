@@ -2079,6 +2079,26 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
     return await handleInstagramOAuthRoute(request, env, url, bearer);
   }
 
+  if (url.pathname === "/markets" && request.method === "GET") {
+    const result = await env.DB.prepare(
+      "SELECT country_code, country_name, locale, language_code, currency_code, timezone, research_enabled, publishing_enabled FROM market_regions ORDER BY country_name ASC"
+    ).all();
+    const markets = (result.results || []).map(item => ({
+      ...item,
+      research_enabled: Number(item.research_enabled) === 1,
+      publishing_enabled: Number(item.publishing_enabled) === 1
+    }));
+    return json({
+      markets,
+      summary: {
+        total: markets.length,
+        research_enabled: markets.filter(item => item.research_enabled).length,
+        publishing_enabled: markets.filter(item => item.publishing_enabled).length
+      },
+      policy: "A pesquisa pode ser habilitada por mercado. Publicação permanece desabilitada até que canal, conta, direitos, regras locais e autorização sejam verificados."
+    });
+  }
+
   if (url.pathname === "/commerce/accounts" && request.method === "GET") {
     const result = await env.DB.prepare(
       "SELECT id, platform_id, platform_name, business_model, region, account_label, connection_status, approval_status, capabilities_json, notes, created_at, updated_at FROM commerce_accounts ORDER BY business_model, platform_name, region LIMIT 300"
