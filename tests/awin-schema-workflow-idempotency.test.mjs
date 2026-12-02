@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 const schemaWorkflow = await readFile(new URL("../.github/workflows/apply-awin-advertisers-schema.yml", import.meta.url), "utf8");
 const manualWorkflow = await readFile(new URL("../.github/workflows/apply-d1-migrations-manual.yml", import.meta.url), "utf8");
 test("Awin schema workflow detects mapping columns before replaying the non-idempotent ALTER migration", () => {
-  assert.ok(schemaWorkflow.includes('SELECT awin_advertiser_id FROM affiliate_products LIMIT 1'));
+  assert.ok(schemaWorkflow.includes('PRAGMA table_info(affiliate_products)'));
   assert.ok(schemaWorkflow.includes('Migration 0021 já aplicada'));
   assert.ok(schemaWorkflow.includes('migrations/0022_awin_feed_sync_state.sql'));
 });
