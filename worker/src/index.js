@@ -177,6 +177,70 @@ async function syncAwinAdvertiserPartnerships(env, nowIso) {
 }
 
 
+
+async function syncAwinCommissionGroups(env, nowIso) {
+  if (!env.AWIN_API_TOKEN || !/^[0-9]+$/.test(String(env.AWIN_PUBLISHER_ID || ""))) {
+    return { skipped: true, reason: "credentials_missing" };
+  }
+  const due = await env.DB.prepare(
+    "SELECT a.advertiser_id, a.advertiser_name FROM awin_advertisers a LEFT JOIN awin_commission_sync_state s ON s.publisher_id = a.publisher_id AND s.advertiser_id = a.advertiser_id WHERE a.publisher_id = ? AND a.partnership_status = 'ACTIVE' AND (s.last_synced_at IS NULL OR s.last_synced_at <= ?) ORDER BY COALESCE(s.last_synced_at, '') ASC, a.advertiser_name ASC LIMIT 3"
+  ).bind(String(env.AWIN_PUBLISHER_ID), new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString()).all();
+  const synced = [];
+  const failures = [];
+  for (const advertiser of (due.results || [])) {
+    const advertiserId = String(advertiser.advertiser_id);
+    try {
+      const endpoint = new URL("https://api.awin.com/publishers/" +
+        encodeURIComponent(String(env.AWIN_PUBLISHER_ID)) + "/commissiongroups");
+      endpoint.searchParams.set("advertiserId", advertiserId);
+      const response = await fetch(endpoint.toString(), {
+        headers: { "Authorization": "Bearer " + env.AWIN_API_TOKEN, "Accept": "application/json" },
+        signal: AbortSignal.timeout(15000)
+      });
+      if (!response.ok) throw new Error("Awin HTTP " + response.status);
+      const payload = await response.json();
+      const groups = getAwinCommissionGroups(payload);
+      const statements = [];
+      for (const group of groups) {
+        const groupId = String(group.groupId ?? "");
+        const type = String(group.type || "").toLowerCase();
+        if (!/^\d+$/.test(groupId) || !["percentage", "fix"].includes(type)) continue;
+        const percentage = type === "percentage" && Number.isFinite(Number(group.percentage)) &&
+          Number(group.percentage) > 0 && Number(group.percentage) <= 100 ? Number(group.percentage) : null;
+        const amount = type === "fix" && Number.isFinite(Number(group.amount)) && Number(group.amount) >= 0
+          ? Number(group.amount) : null;
+        statements.push(env.DB.prepare(
+          "INSERT INTO awin_commission_groups (publisher_id, advertiser_id, group_id, group_code, group_name, commission_type, percentage, amount, currency, rates_start, rates_end, conditions_json, is_current, last_synced_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?) ON CONFLICT(publisher_id, advertiser_id, group_id) DO UPDATE SET group_code=excluded.group_code, group_name=excluded.group_name, commission_type=excluded.commission_type, percentage=excluded.percentage, amount=excluded.amount, currency=excluded.currency, rates_start=excluded.rates_start, rates_end=excluded.rates_end, conditions_json=excluded.conditions_json, is_current=1, last_synced_at=excluded.last_synced_at, updated_at=excluded.updated_at"
+        ).bind(String(env.AWIN_PUBLISHER_ID), advertiserId, groupId,
+          String(group.groupCode || "").slice(0, 100), String(group.groupName || "").slice(0, 200),
+          type, percentage, amount, type === "fix" ? String(group.currency || "").slice(0, 8) : null,
+          group.ratesStart || null, group.ratesEnd || null,
+          JSON.stringify(Array.isArray(group.conditions) ? group.conditions : []).slice(0, 4000),
+          nowIso, nowIso, nowIso));
+      }
+      await env.DB.prepare(
+        "UPDATE awin_commission_groups SET is_current = 0, updated_at = ? WHERE publisher_id = ? AND advertiser_id = ?"
+      ).bind(nowIso, String(env.AWIN_PUBLISHER_ID), advertiserId).run();
+      for (let i = 0; i < statements.length; i += 100) await env.DB.batch(statements.slice(i, i + 100));
+      await env.DB.prepare(
+        "INSERT INTO awin_commission_sync_state (publisher_id, advertiser_id, advertiser_name, last_synced_at, group_count, last_error) VALUES (?, ?, ?, ?, ?, NULL) ON CONFLICT(publisher_id, advertiser_id) DO UPDATE SET advertiser_name=excluded.advertiser_name, last_synced_at=excluded.last_synced_at, group_count=excluded.group_count, last_error=NULL"
+      ).bind(String(env.AWIN_PUBLISHER_ID), advertiserId, advertiser.advertiser_name, nowIso, statements.length).run();
+      synced.push({ advertiser_id: advertiserId, group_count: statements.length });
+    } catch (error) {
+      const message = String(error?.message || "Falha ao consultar grupos de comissão").slice(0, 220);
+      await env.DB.prepare(
+        "INSERT INTO awin_commission_sync_state (publisher_id, advertiser_id, advertiser_name, last_synced_at, group_count, last_error) VALUES (?, ?, ?, NULL, 0, ?) ON CONFLICT(publisher_id, advertiser_id) DO UPDATE SET advertiser_name=excluded.advertiser_name, last_error=excluded.last_error"
+      ).bind(String(env.AWIN_PUBLISHER_ID), advertiserId, advertiser.advertiser_name, message).run();
+      failures.push({ advertiser_id: advertiserId, error: message });
+    }
+  }
+  const summary = { publisher_id: String(env.AWIN_PUBLISHER_ID), advertisers_synced: synced.length,
+    groups_synced: synced.reduce((sum, item) => sum + item.group_count, 0), synced, failures, checked_at: nowIso };
+  if (synced.length) await record(env, "awin_commission_groups_auto_sync_success", JSON.stringify(summary));
+  if (failures.length) await record(env, "awin_commission_groups_auto_sync_failed", JSON.stringify(failures));
+  return summary;
+}
+
 async function syncAwinTransactionSnapshot(env, nowIso) {
   if (!env.AWIN_API_TOKEN || !/^[0-9]+$/.test(String(env.AWIN_PUBLISHER_ID || ""))) return { skipped: true, reason: "credentials_missing" };
   const last = await env.DB.prepare("SELECT created_at FROM activity_log WHERE event = 'awin_auto_sync_success' ORDER BY created_at DESC LIMIT 1").first();
@@ -2545,6 +2609,18 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
     }
   }
 
+
+  if (url.pathname === "/integrations/awin/commission-groups/cache" && request.method === "GET") {
+    const advertiserId = url.searchParams.get("advertiser_id") || "";
+    if (!/^\d+$/.test(advertiserId)) return json({ error: "advertiser_id numérico é obrigatório." }, 400);
+    const result = await env.DB.prepare(
+      "SELECT group_id, group_code, group_name, commission_type, percentage, amount, currency, rates_start, rates_end, conditions_json, is_current, last_synced_at FROM awin_commission_groups WHERE publisher_id = ? AND advertiser_id = ? ORDER BY is_current DESC, group_name ASC"
+    ).bind(String(env.AWIN_PUBLISHER_ID || ""), advertiserId).all();
+    const state = await env.DB.prepare(
+      "SELECT last_synced_at, group_count, last_error FROM awin_commission_sync_state WHERE publisher_id = ? AND advertiser_id = ? LIMIT 1"
+    ).bind(String(env.AWIN_PUBLISHER_ID || ""), advertiserId).first();
+    return json({ advertiser_id: advertiserId, commission_groups: result.results || [], sync: state || null });
+  }
   if (url.pathname === "/integrations/awin/tracking-link" && request.method === "POST") {
     if (!env.AWIN_API_TOKEN || !/^\d+$/.test(String(env.AWIN_PUBLISHER_ID || ""))) return json({ error: "Conexão Awin ainda não configurada." }, 503);
     let body;
@@ -2977,6 +3053,16 @@ export default {
           if (!partnerships.skipped) await record(env, "awin_advertiser_partnerships_auto_sync_completed", JSON.stringify(partnerships));
         } catch (error) {
           await record(env, "awin_advertiser_partnerships_auto_sync_failed", String(error?.message || "Falha ao sincronizar parcerias Awin").slice(0, 240));
+        }
+      }
+      if (env.AWIN_API_TOKEN && env.AWIN_PUBLISHER_ID) {
+        try {
+          const commissionSync = await syncAwinCommissionGroups(env, now);
+          if (!commissionSync.skipped && (commissionSync.advertisers_synced || commissionSync.failures?.length)) {
+            await record(env, "awin_commission_groups_auto_sync_completed", JSON.stringify(commissionSync));
+          }
+        } catch (error) {
+          await record(env, "awin_commission_groups_auto_sync_failed", String(error?.message || "Falha ao sincronizar grupos de comissão Awin").slice(0, 240));
         }
       }
       if (env.AWIN_API_TOKEN && env.AWIN_PUBLISHER_ID) {
