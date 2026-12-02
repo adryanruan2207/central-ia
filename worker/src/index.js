@@ -464,20 +464,20 @@ async function syncAwinTransactionSnapshot(env, nowIso) {
 async function runMinuteHealthAudit(env, checkedAt) {
  const checks = [
   ["database", () => env.DB.prepare("SELECT 1 AS ok").first()],
-  ["tasks_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM tasks").first()],
-  ["activity_log_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM activity_log").first()],
+  ["tasks_table", () => env.DB.prepare("SELECT 1 FROM tasks LIMIT 1").first()],
+  ["activity_log_table", () => env.DB.prepare("SELECT 1 FROM activity_log LIMIT 1").first()],
   ["products_table", () => env.DB.prepare("SELECT id, name, marketplace, product_url, affiliate_url, affiliate_program_id, commission_rate, notes, status, created_at, updated_at FROM affiliate_products LIMIT 1").first()],
-  ["suppliers_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM supplier_leads").first()],
-  ["affiliate_programs_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM affiliate_programs").first()],
-  ["publication_queue_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM publication_queue").first()],
-  ["chat_history_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM chat_messages").first()],
-  ["notifications_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM notifications").first()],
-  ["health_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM system_health_checks").first()],
-  ["awin_advertisers_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM awin_advertisers").first()],
-  ["awin_feed_products_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM awin_feed_products").first()],
-  ["awin_commission_groups_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM awin_commission_groups").first()],
-  ["awin_commission_sync_state_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM awin_commission_sync_state").first()],
-  ["awin_feed_sync_state_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM awin_feed_sync_state").first()]
+  ["suppliers_table", () => env.DB.prepare("SELECT 1 FROM supplier_leads LIMIT 1").first()],
+  ["affiliate_programs_table", () => env.DB.prepare("SELECT 1 FROM affiliate_programs LIMIT 1").first()],
+  ["publication_queue_table", () => env.DB.prepare("SELECT 1 FROM publication_queue LIMIT 1").first()],
+  ["chat_history_table", () => env.DB.prepare("SELECT 1 FROM chat_messages LIMIT 1").first()],
+  ["notifications_table", () => env.DB.prepare("SELECT 1 FROM notifications LIMIT 1").first()],
+  ["health_table", () => env.DB.prepare("SELECT 1 FROM system_health_checks LIMIT 1").first()],
+  ["awin_advertisers_table", () => env.DB.prepare("SELECT 1 FROM awin_advertisers LIMIT 1").first()],
+  ["awin_feed_products_table", () => env.DB.prepare("SELECT 1 FROM awin_feed_products LIMIT 1").first()],
+  ["awin_commission_groups_table", () => env.DB.prepare("SELECT 1 FROM awin_commission_groups LIMIT 1").first()],
+  ["awin_commission_sync_state_table", () => env.DB.prepare("SELECT 1 FROM awin_commission_sync_state LIMIT 1").first()],
+  ["awin_feed_sync_state_table", () => env.DB.prepare("SELECT 1 FROM awin_feed_sync_state LIMIT 1").first()]
  ];
  const results = await Promise.all(checks.map(async ([name, test]) => {
   try { await test(); return {name, ok:true}; }
@@ -488,11 +488,11 @@ async function runMinuteHealthAudit(env, checkedAt) {
   const staleBefore = new Date(Date.now()-45*60*1000).toISOString();
   const queuedBefore = new Date(Date.now()-24*60*60*1000).toISOString();
   const [stale, queued, failed] = await Promise.all([
-   env.DB.prepare("SELECT COUNT(*) AS total FROM tasks WHERE status = 'processing' AND updated_at < ?").bind(staleBefore).first(),
-   env.DB.prepare("SELECT COUNT(*) AS total FROM tasks WHERE status = 'queued' AND created_at < ? AND requires_approval = 0").bind(queuedBefore).first(),
-   env.DB.prepare("SELECT COUNT(*) AS total FROM tasks WHERE status = 'failed'").first()
+   env.DB.prepare("SELECT id FROM tasks WHERE status = 'processing' AND updated_at < ? LIMIT 1").bind(staleBefore).first(),
+   env.DB.prepare("SELECT id FROM tasks WHERE status = 'queued' AND created_at < ? AND requires_approval = 0 LIMIT 1").bind(queuedBefore).first(),
+   env.DB.prepare("SELECT id FROM tasks WHERE status = 'failed' LIMIT 1").first()
   ]);
-  taskFlow = {stale_processing:Number(stale?.total||0),queued_over_24h:Number(queued?.total||0),failed:Number(failed?.total||0)};
+  taskFlow = {stale_processing:Boolean(stale),queued_over_24h:Boolean(queued),failed:Boolean(failed)};
   results.push({name:"task_flow",ok:taskFlow.stale_processing===0 && taskFlow.queued_over_24h===0, ...((taskFlow.stale_processing||taskFlow.queued_over_24h)?{error:"Existem tarefas paradas que precisam de recuperação ou revisão."}:{})});
  } catch(error) {
   results.push({name:"task_flow",ok:false,error:String(error?.message||error).slice(0,180)});
@@ -3051,10 +3051,22 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
   }
 
   if (url.pathname === "/affiliates/products" && request.method === "GET") {
-    const result = await env.DB.prepare(
-      "SELECT id, name, marketplace, product_url, affiliate_url, affiliate_program_id, commission_rate, notes, status, created_at, updated_at FROM affiliate_products ORDER BY created_at DESC LIMIT 200"
-    ).all();
-    return json({ products: result.results || [] });
+    try {
+      const result = await env.DB.prepare(
+        "SELECT id, name, marketplace, product_url, affiliate_url, affiliate_program_id, commission_rate, notes, status, created_at, updated_at FROM affiliate_products ORDER BY created_at DESC LIMIT 200"
+      ).all();
+      return json({ products: result.results || [] });
+    } catch (error) {
+      const message = String(error?.message || error);
+      const quotaExceeded = /row read limit|daily.*limit|quota|7500/i.test(message);
+      console.error("CENTRAL IA affiliate products query failed", error);
+      return json({
+        error: quotaExceeded
+          ? "O limite diário de leituras do banco D1 foi atingido. A consulta poderá ser retomada após a renovação da cota."
+          : "Não foi possível consultar os produtos no banco D1.",
+        code: quotaExceeded ? "D1_DAILY_READ_LIMIT" : "D1_QUERY_FAILED"
+      }, quotaExceeded ? 503 : 500);
+    }
   }
 
   if (url.pathname === "/affiliates/products" && request.method === "POST") {
@@ -3312,21 +3324,21 @@ export default {
       try {
         const queueCutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
         const [overdue, failed, disconnected] = await Promise.all([
-          env.DB.prepare("SELECT COUNT(*) AS total FROM publication_queue WHERE status = 'queued' AND COALESCE(scheduled_at, created_at) < ?").bind(queueCutoff).first(),
-          env.DB.prepare("SELECT COUNT(*) AS total FROM publication_queue WHERE status = 'failed'").first(),
-          env.DB.prepare("SELECT COUNT(*) AS total FROM publication_queue WHERE status = 'needs_connection'").first()
+          env.DB.prepare("SELECT id FROM publication_queue WHERE status = 'queued' AND COALESCE(scheduled_at, created_at) < ? LIMIT 1").bind(queueCutoff).first(),
+          env.DB.prepare("SELECT id FROM publication_queue WHERE status = 'failed' LIMIT 1").first(),
+          env.DB.prepare("SELECT id FROM publication_queue WHERE status = 'needs_connection' LIMIT 1").first()
         ]);
         const counts = {
-          queued_over_24h: Number(overdue?.total || 0),
-          failed: Number(failed?.total || 0),
-          needs_connection: Number(disconnected?.total || 0)
+          queued_over_24h: Boolean(overdue),
+          failed: Boolean(failed),
+          needs_connection: Boolean(disconnected)
         };
         const totalAttention = counts.queued_over_24h + counts.failed + counts.needs_connection;
         if (totalAttention > 0) {
           const details = [];
-          if (counts.queued_over_24h) details.push(counts.queued_over_24h + " item(ns) na fila há mais de 24 horas");
-          if (counts.failed) details.push(counts.failed + " publicação(ões) com falha");
-          if (counts.needs_connection) details.push(counts.needs_connection + " item(ns) aguardando conexão oficial");
+          if (counts.queued_over_24h) details.push("há conteúdo(s) na fila há mais de 24 horas");
+          if (counts.failed) details.push("há publicação(ões) com falha");
+          if (counts.needs_connection) details.push("há conteúdo(s) aguardando conexão oficial");
           await notifyOwner(
             env,
             "publication-queue-attention:" + now.slice(0, 10),
@@ -3626,17 +3638,17 @@ export default {
         await notifyOwner(env, "task-retry-exhausted:" + now.slice(0,16), "Uma tarefa precisa de verificação", exhaustedCount + " tarefa(s) atingiram o limite de tentativas automáticas e foram interrompidas para evitar repetição infinita. Consulte o resultado no painel.", "error");
       }
       const terminalFailures = await env.DB.prepare(
-        "SELECT COUNT(*) AS total FROM tasks WHERE status = 'failed' AND requires_approval = 0 AND attempts >= 2"
+        "SELECT id FROM tasks WHERE status = 'failed' AND requires_approval = 0 AND attempts >= 2 LIMIT 1"
       ).first();
-      if (Number(terminalFailures?.total || 0) > 0) {
-        await notifyOwner(env, "task-terminal-failures:" + now.slice(0,10), "Tarefas precisam de atenção", Number(terminalFailures.total) + " tarefa(s) continuam com falha após as tentativas automáticas. Consulte os detalhes no painel para decidir o próximo passo.", "error");
+      if (terminalFailures) {
+        await notifyOwner(env, "task-terminal-failures:" + now.slice(0,10), "Tarefas precisam de atenção", "Há tarefas com falha após as tentativas automáticas. Consulte os detalhes no painel para decidir o próximo passo.", "error");
       }
 
       // O planejador não fica bloqueado por itens que aguardam revisão humana.
       // Cria uma nova pesquisa no máximo a cada 6 horas, respeitando a fila e o limite de uma execução por ciclo.
       // O planejador só pode propor pesquisa; não publica, compra, vende nem executa operações financeiras.
       const active = await env.DB.prepare(
-        "SELECT COUNT(*) AS total FROM tasks WHERE status IN ('queued', 'processing')"
+        "SELECT id FROM tasks WHERE status IN ('queued', 'processing') LIMIT 1"
       ).first();
       const lastPlan = await env.DB.prepare(
         "SELECT created_at FROM activity_log WHERE event = 'autonomous_plan_created' ORDER BY created_at DESC LIMIT 1"
@@ -3644,7 +3656,7 @@ export default {
       const planIsDue = !lastPlan?.created_at || (Date.now() - new Date(lastPlan.created_at).getTime()) >= 6 * 60 * 60 * 1000;
       // Não enfileira pesquisas que certamente ficarão bloqueadas quando a chave Tavily estiver ausente.
       // A auditoria de saúde já notifica a configuração pendente; evitar tarefas repetidas em needs_review.
-      if (Number(active?.total || 0) === 0 && planIsDue && env.TAVILY_API_KEY) {
+      if (!active && planIsDue && env.TAVILY_API_KEY) {
         let autonomousTitle = "Pesquise oportunidades atuais para afiliados no Brasil, identificando produtos específicos, procura, concorrência, preços, programas e comissões oficiais. Informe fontes e links verificáveis.";
         try {
           if (env.AI) {
@@ -3695,9 +3707,9 @@ export default {
       const campaignDay = now.slice(0, 10);
       const campaignPrefix = "CENTRAL IA AUTO • " + campaignDay + " •";
       const campaignCountRow = await env.DB.prepare(
-        "SELECT COUNT(*) AS total FROM publication_queue WHERE title LIKE ?"
+        "SELECT id FROM publication_queue WHERE title LIKE ? LIMIT 9"
       ).bind(campaignPrefix + "%").first();
-      const campaignDraftsToday = Number(campaignCountRow?.total || 0);
+      const campaignDraftsToday = (campaignCountRow.results || []).length;
       if (campaignDraftsToday < 9 && env.AI) {
         try {
           const commissionVerificationCutoff = new Date(Date.parse(now) - 7 * 24 * 60 * 60 * 1000).toISOString();
