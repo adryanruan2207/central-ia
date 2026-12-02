@@ -183,8 +183,8 @@ async function syncAwinCommissionGroups(env, nowIso) {
     return { skipped: true, reason: "credentials_missing" };
   }
   const due = await env.DB.prepare(
-    "SELECT a.advertiser_id, a.advertiser_name FROM awin_advertisers a LEFT JOIN awin_commission_sync_state s ON s.publisher_id = a.publisher_id AND s.advertiser_id = a.advertiser_id WHERE a.publisher_id = ? AND a.partnership_status = 'ACTIVE' AND (s.last_synced_at IS NULL OR s.last_synced_at <= ?) ORDER BY COALESCE(s.last_synced_at, '') ASC, a.advertiser_name ASC LIMIT 3"
-  ).bind(String(env.AWIN_PUBLISHER_ID), new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString()).all();
+    "SELECT a.advertiser_id, a.advertiser_name FROM awin_advertisers a LEFT JOIN awin_commission_sync_state s ON s.publisher_id = a.publisher_id AND s.advertiser_id = a.advertiser_id WHERE a.publisher_id = ? AND a.partnership_status = 'ACTIVE' AND ((s.last_synced_at IS NULL AND (s.last_attempt_at IS NULL OR s.last_attempt_at <= ?)) OR (s.last_synced_at <= ? AND (s.last_attempt_at IS NULL OR s.last_attempt_at <= s.last_synced_at))) ORDER BY COALESCE(s.last_synced_at, '') ASC, a.advertiser_name ASC LIMIT 3"
+  ).bind(String(env.AWIN_PUBLISHER_ID), new Date(Date.now() - 60 * 60 * 1000).toISOString(), new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString()).all();
   const synced = [];
   const failures = [];
   for (const advertiser of (due.results || [])) {
@@ -223,14 +223,14 @@ async function syncAwinCommissionGroups(env, nowIso) {
       ).bind(nowIso, String(env.AWIN_PUBLISHER_ID), advertiserId).run();
       for (let i = 0; i < statements.length; i += 100) await env.DB.batch(statements.slice(i, i + 100));
       await env.DB.prepare(
-        "INSERT INTO awin_commission_sync_state (publisher_id, advertiser_id, advertiser_name, last_synced_at, group_count, last_error) VALUES (?, ?, ?, ?, ?, NULL) ON CONFLICT(publisher_id, advertiser_id) DO UPDATE SET advertiser_name=excluded.advertiser_name, last_synced_at=excluded.last_synced_at, group_count=excluded.group_count, last_error=NULL"
-      ).bind(String(env.AWIN_PUBLISHER_ID), advertiserId, advertiser.advertiser_name, nowIso, statements.length).run();
+        "INSERT INTO awin_commission_sync_state (publisher_id, advertiser_id, advertiser_name, last_synced_at, last_attempt_at, group_count, last_error) VALUES (?, ?, ?, ?, ?, ?, NULL) ON CONFLICT(publisher_id, advertiser_id) DO UPDATE SET advertiser_name=excluded.advertiser_name, last_synced_at=excluded.last_synced_at, last_attempt_at=excluded.last_attempt_at, group_count=excluded.group_count, last_error=NULL"
+      ).bind(String(env.AWIN_PUBLISHER_ID), advertiserId, advertiser.advertiser_name, nowIso, nowIso, statements.length).run();
       synced.push({ advertiser_id: advertiserId, group_count: statements.length });
     } catch (error) {
       const message = String(error?.message || "Falha ao consultar grupos de comissão").slice(0, 220);
       await env.DB.prepare(
-        "INSERT INTO awin_commission_sync_state (publisher_id, advertiser_id, advertiser_name, last_synced_at, group_count, last_error) VALUES (?, ?, ?, NULL, 0, ?) ON CONFLICT(publisher_id, advertiser_id) DO UPDATE SET advertiser_name=excluded.advertiser_name, last_error=excluded.last_error"
-      ).bind(String(env.AWIN_PUBLISHER_ID), advertiserId, advertiser.advertiser_name, message).run();
+        "INSERT INTO awin_commission_sync_state (publisher_id, advertiser_id, advertiser_name, last_synced_at, last_attempt_at, group_count, last_error) VALUES (?, ?, ?, NULL, ?, 0, ?) ON CONFLICT(publisher_id, advertiser_id) DO UPDATE SET advertiser_name=excluded.advertiser_name, last_attempt_at=excluded.last_attempt_at, last_error=excluded.last_error"
+      ).bind(String(env.AWIN_PUBLISHER_ID), advertiserId, advertiser.advertiser_name, nowIso, message).run();
       failures.push({ advertiser_id: advertiserId, error: message });
     }
   }

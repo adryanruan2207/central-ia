@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS awin_commission_sync_state (
   advertiser_id TEXT NOT NULL,
   advertiser_name TEXT NOT NULL DEFAULT '',
   last_synced_at TEXT,
+  last_attempt_at TEXT,
   group_count INTEGER NOT NULL DEFAULT 0,
   last_error TEXT,
   PRIMARY KEY (publisher_id, advertiser_id)
