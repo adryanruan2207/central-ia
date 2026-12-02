@@ -2276,7 +2276,7 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
   }
 
   if (url.pathname === "/integrations/awin/advertisers" && request.method === "GET") {
-    if (!env.AWIN_API_TOKEN || !/^\\d+$/.test(String(env.AWIN_PUBLISHER_ID || ""))) {
+    if (!env.AWIN_API_TOKEN || !/^[0-9]+$/.test(String(env.AWIN_PUBLISHER_ID || ""))) {
       return json({ configured: false, connected: false, missing: [
         !env.AWIN_API_TOKEN ? "AWIN_API_TOKEN" : null,
         !env.AWIN_PUBLISHER_ID ? "AWIN_PUBLISHER_ID" : null
@@ -2325,9 +2325,9 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
           advertiser_name: String(item.name || ""),
           partnership_status: allowedStatuses.has(status) ? status : "UNKNOWN",
           status_updated_at: partnership.statusUpdatedAt || null,
-          logo_url: typeof item.logoUrl === "string" && /^https:\\/\\//i.test(item.logoUrl) ? item.logoUrl : null
+          logo_url: typeof item.logoUrl === "string" && item.logoUrl.startsWith("https://") ? item.logoUrl : null
         };
-      }).filter(item => /^\\d+$/.test(item.advertiser_id) && item.advertiser_name);
+      }).filter(item => /^[0-9]+$/.test(item.advertiser_id) && item.advertiser_name);
       const counts = {};
       for (const item of advertisers) counts[item.partnership_status] = (counts[item.partnership_status] || 0) + 1;
       const checkedAt = new Date().toISOString();
