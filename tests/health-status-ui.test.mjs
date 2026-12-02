@@ -39,7 +39,7 @@ test("auditoria periódica limita leituras do D1 a verificações de existência
   const audit = worker.slice(start, end);
   assert.doesNotMatch(audit, /COUNT\s*\(\s*\*\s*\)/i, "auditoria não deve contar tabelas inteiras a cada cinco minutos");
   for (const table of ["tasks", "activity_log", "supplier_leads", "affiliate_programs", "publication_queue", "chat_messages", "notifications", "system_health_checks", "awin_advertisers", "awin_feed_products", "awin_commission_groups", "awin_commission_sync_state", "awin_feed_sync_state"]) {
-    assert.match(audit, new RegExp("SELECT 1 AS ok FROM " + table + " LIMIT 1"), "verificação deve parar na primeira linha de " + table);
+    assert.match(audit, new RegExp("SELECT name FROM sqlite_master WHERE type = 'table' AND name = '" + table + "' LIMIT 1"), "verificação deve consultar o esquema sem varrer os registros de " + table);
   }
   assert.match(audit, /SELECT 1 AS found FROM tasks WHERE status = 'processing'.*LIMIT 1/);
   assert.match(audit, /SELECT 1 AS found FROM tasks WHERE status = 'queued'.*LIMIT 1/);
