@@ -2546,44 +2546,57 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
   }
 
   if (url.pathname === "/integrations/awin/tracking-link" && request.method === "POST") {
-    if (!env.AWIN_API_TOKEN || !/^\d+$/.test(String(env.AWIN_PUBLISHER_ID || ""))) return json({ error: "Conexão Awin ainda não configurada." }, 503);
+    if (!env.AWIN_API_TOKEN || !/^\\d+$/.test(String(env.AWIN_PUBLISHER_ID || ""))) return json({ error: "Conexão Awin ainda não configurada." }, 503);
     let body;
     try { body = await request.json(); } catch { return json({ error: "JSON inválido." }, 400); }
     const advertiserId = String(body.advertiser_id || "");
     const destinationUrl = typeof body.destination_url === "string" ? body.destination_url.trim() : "";
-    if (!/^\d+$/.test(advertiserId)) return json({ error: "advertiser_id numérico é obrigatório." }, 400);
+    const campaign = typeof body.campaign === "string" ? body.campaign.trim().slice(0, 100) : "";
+    const clickref = typeof body.clickref === "string" ? body.clickref.trim().slice(0, 100) : "";
+    if (!/^\\d+$/.test(advertiserId)) return json({ error: "advertiser_id numérico é obrigatório." }, 400);
     try { const parsed = new URL(destinationUrl); if (parsed.protocol !== "https:") throw new Error("HTTPS obrigatório"); }
     catch { return json({ error: "destination_url deve ser uma URL HTTPS válida." }, 400); }
     try {
-      // API v1 atual da Awin: token Bearer, Publisher ID no corpo e advertiser ID na rota.
-      // Não solicitar link curto automaticamente para preservar a quota diária do usuário.
-      const endpoint = new URL("https://api.awin.com/v1/advertisers/" + encodeURIComponent(advertiserId) + "/tracking-links");
+      // Publisher Link Builder API: o endpoint legacy é o fluxo documentado para publishers.
+      // O endpoint v1 /advertisers/{id}/tracking-links é uma Advertiser API e exige acesso à conta do anunciante.
+      const endpoint = new URL("https://api.awin.com/publishers/" +
+        encodeURIComponent(String(env.AWIN_PUBLISHER_ID)) + "/linkbuilder/generate");
+      const parameters = {};
+      if (campaign) parameters.campaign = campaign;
+      if (clickref) parameters.clickref = clickref;
       const response = await fetch(endpoint.toString(), {
         method: "POST",
         headers: { "Authorization": "Bearer " + env.AWIN_API_TOKEN, "Content-Type": "application/json", "Accept": "application/json" },
-        body: JSON.stringify({ destinationUrl, publisherId: String(env.AWIN_PUBLISHER_ID) }),
+        body: JSON.stringify({
+          advertiserId: Number(advertiserId),
+          destinationUrl,
+          ...(Object.keys(parameters).length ? { parameters } : {})
+        }),
         signal: AbortSignal.timeout(15000)
       });
       const payload = await response.json().catch(() => ({}));
-      if (!response.ok || typeof payload.url !== "string" || !/^https:\/\//i.test(payload.url)) {
+      if (!response.ok || typeof payload.url !== "string" || !/^https:\\/\\//i.test(payload.url)) {
         const message = response.status === 401 ? "Token Awin inválido ou expirado."
-          : response.status === 403 ? "Seu usuário não tem acesso à conta do anunciante ou precisa de permissão Viewer (ou superior)."
+          : response.status === 403 ? "A conta não tem permissão para gerar links desse anunciante."
           : response.status === 422 ? "O Publisher não tem vínculo ativo com esse anunciante ou o destino não é permitido."
           : response.status === 429 ? "Limite de chamadas Awin atingido; aguarde antes de tentar novamente."
-          : response.status === 503 ? "Serviço Awin temporariamente indisponível; aguarde o tempo indicado antes de tentar novamente."
+          : response.status === 503 ? "Serviço Awin temporariamente indisponível; aguarde antes de tentar novamente."
           : "A Awin não gerou um link rastreável para esse destino.";
         const retryAfter = response.headers.get("Retry-After");
         const downstreamStatus = response.status === 429 ? 429 : response.status === 503 ? 503 : 502;
         return json({ error: message, upstream_status: response.status || 502,
           ...(retryAfter ? { retry_after: retryAfter } : {}) }, downstreamStatus);
       }
-      await record(env, "awin_tracking_link_created", JSON.stringify({ advertiser_id: advertiserId, publisher_id: String(env.AWIN_PUBLISHER_ID), destination_host: new URL(destinationUrl).hostname, api_version: "v1", created_at: new Date().toISOString() }));
-      return json({ affiliate_url: payload.url, advertiser_id: advertiserId, source: "Awin Tracking Links API v1", created_at: new Date().toISOString() });
+      await record(env, "awin_tracking_link_created", JSON.stringify({
+        advertiser_id: advertiserId, publisher_id: String(env.AWIN_PUBLISHER_ID),
+        destination_host: new URL(destinationUrl).hostname, api_version: "publisher-linkbuilder",
+        campaign: campaign || null, created_at: new Date().toISOString()
+      }));
+      return json({ affiliate_url: payload.url, advertiser_id: advertiserId, source: "Awin Publisher Link Builder API", created_at: new Date().toISOString() });
     } catch (error) {
       return json({ error: "Falha de comunicação ao gerar o link rastreável Awin." }, 502);
     }
   }
-
 
 
   if (url.pathname === "/integrations/awin/summary" && request.method === "GET") {
