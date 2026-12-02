@@ -31,7 +31,7 @@ test("pesquisa automática de fornecedores fica pausada durante a etapa de afili
 });
 
 
-test("pesquisa inicial não ativa redes internacionais antes das primeiras vendas brasileiras", () => {
+test("pesquisa inicial mantém redes globais em espera até o fluxo brasileiro estar pronto para vender", () => {
   const schedulerStart = worker.indexOf("const programs = [", worker.indexOf("programResearchIntervalMs"));
   const schedulerEnd = worker.indexOf("];", schedulerStart);
   const scheduler = worker.slice(schedulerStart, schedulerEnd);
