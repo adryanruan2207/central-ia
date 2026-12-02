@@ -183,6 +183,73 @@ async function syncAwinAdvertiserPartnerships(env, nowIso) {
 }
 
 
+async function syncNextAwinProductFeed(env, nowIso) {
+  if (!env.AWIN_API_TOKEN || !/^\\d+$/.test(String(env.AWIN_PUBLISHER_ID || ""))) {
+    return { skipped: true, reason: "awin_credentials_missing" };
+  }
+  if (!env.API_TOKEN) return { skipped: true, reason: "internal_api_token_missing" };
+  const publisherId = String(env.AWIN_PUBLISHER_ID);
+  const cooldownCutoff = new Date(Date.parse(nowIso) - 24 * 60 * 60 * 1000).toISOString();
+  const commissionFreshCutoff = new Date(Date.parse(nowIso) - 24 * 60 * 60 * 1000).toISOString();
+  const advertiser = await env.DB.prepare(
+    "SELECT a.advertiser_id, a.advertiser_name FROM awin_advertisers a " +
+    "INNER JOIN awin_commission_sync_state c ON c.publisher_id = a.publisher_id AND c.advertiser_id = a.advertiser_id " +
+    "LEFT JOIN awin_feed_sync_state f ON f.publisher_id = a.publisher_id AND f.advertiser_id = a.advertiser_id AND f.feed_locale = 'pt_BR' " +
+    "WHERE a.publisher_id = ? AND a.partnership_status = 'ACTIVE' AND c.last_synced_at >= ? " +
+    "AND (f.last_attempt_at IS NULL OR f.last_attempt_at <= ?) " +
+    "ORDER BY COALESCE(f.last_attempt_at, '') ASC, a.advertiser_name ASC LIMIT 1"
+  ).bind(publisherId, commissionFreshCutoff, cooldownCutoff).first();
+  if (!advertiser) return { skipped: true, reason: "no_due_active_advertiser_with_fresh_commission_sync" };
+
+  const advertiserId = String(advertiser.advertiser_id);
+  await env.DB.prepare(
+    "INSERT INTO awin_feed_sync_state (publisher_id, advertiser_id, feed_locale, last_attempt_at, last_success_at, products_count, last_error, created_at, updated_at) " +
+    "VALUES (?, ?, 'pt_BR', ?, NULL, 0, NULL, ?, ?) " +
+    "ON CONFLICT(publisher_id, advertiser_id, feed_locale) DO UPDATE SET last_attempt_at=excluded.last_attempt_at, updated_at=excluded.updated_at"
+  ).bind(publisherId, advertiserId, nowIso, nowIso, nowIso).run();
+
+  try {
+    const internalRequest = new Request("https://central-ia.internal/integrations/awin/product-feed/sync", {
+      method: "POST",
+      headers: { "Authorization": "Bearer " + env.API_TOKEN, "Content-Type": "application/json" },
+      body: JSON.stringify({ advertiser_id: advertiserId, locale: "pt_BR" })
+    });
+    const response = await handle(internalRequest, env);
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || result.synced !== true) {
+      const message = String(result.error || "Feed Awin não sincronizado").slice(0, 240);
+      await env.DB.prepare(
+        "UPDATE awin_feed_sync_state SET last_error = ?, updated_at = ? WHERE publisher_id = ? AND advertiser_id = ? AND feed_locale = 'pt_BR'"
+      ).bind(message, nowIso, publisherId, advertiserId).run();
+      await record(env, "awin_product_feed_auto_sync_failed", JSON.stringify({
+        advertiser_id: advertiserId, advertiser_name: advertiser.advertiser_name,
+        locale: "pt_BR", http_status: response.status, error: message,
+        retry_after: "24h"
+      }));
+      return { advertiser_id: advertiserId, synced: false, http_status: response.status, error: message };
+    }
+    const productCount = Number(result.products_saved || 0);
+    await env.DB.prepare(
+      "UPDATE awin_feed_sync_state SET last_success_at = ?, products_count = ?, last_error = NULL, updated_at = ? WHERE publisher_id = ? AND advertiser_id = ? AND feed_locale = 'pt_BR'"
+    ).bind(nowIso, productCount, nowIso, publisherId, advertiserId).run();
+    const summary = { advertiser_id: advertiserId, advertiser_name: advertiser.advertiser_name,
+      locale: "pt_BR", products_count: productCount, affiliate_products_imported: Number(result.affiliate_products_imported || 0),
+      commission_ambiguous: result.commission_ambiguous === true, synced_at: nowIso };
+    await record(env, "awin_product_feed_auto_sync_success", JSON.stringify(summary));
+    return { ...summary, synced: true };
+  } catch (error) {
+    const message = String(error?.message || "Falha na sincronização automática do feed Awin").slice(0, 240);
+    await env.DB.prepare(
+      "UPDATE awin_feed_sync_state SET last_error = ?, updated_at = ? WHERE publisher_id = ? AND advertiser_id = ? AND feed_locale = 'pt_BR'"
+    ).bind(message, nowIso, publisherId, advertiserId).run();
+    await record(env, "awin_product_feed_auto_sync_failed", JSON.stringify({
+      advertiser_id: advertiserId, locale: "pt_BR", error: message, retry_after: "24h"
+    }));
+    return { advertiser_id: advertiserId, synced: false, error: message };
+  }
+}
+
+
 async function syncAwinCommissionGroups(env, nowIso) {
   if (!env.AWIN_API_TOKEN || !/^[0-9]+$/.test(String(env.AWIN_PUBLISHER_ID || ""))) {
     return { skipped: true, reason: "credentials_missing" };
@@ -3210,6 +3277,14 @@ export default {
           }
         } catch (error) {
           await record(env, "awin_commission_groups_auto_sync_failed", String(error?.message || "Falha ao sincronizar grupos de comissão Awin").slice(0, 240));
+        }
+      }
+      if (env.AWIN_API_TOKEN && env.AWIN_PUBLISHER_ID && env.API_TOKEN) {
+        try {
+          const feedSync = await syncNextAwinProductFeed(env, now);
+          if (!feedSync.skipped) await record(env, "awin_product_feed_auto_sync_completed", JSON.stringify(feedSync));
+        } catch (error) {
+          await record(env, "awin_product_feed_auto_sync_failed", String(error?.message || "Falha na sincronização automática de feed Awin").slice(0, 240));
         }
       }
       if (env.AWIN_API_TOKEN && env.AWIN_PUBLISHER_ID) {
