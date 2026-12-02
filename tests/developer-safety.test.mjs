@@ -509,7 +509,7 @@ test("integração Awin consulta comissões oficiais e gera links somente por AP
   assert.match(worker, /AWIN_API_TOKEN/);
   assert.match(worker, /AWIN_PUBLISHER_ID/);
   assert.match(worker, /commissionGroup/);
-  assert.ok(worker.includes("https://api.awin.com/v1/advertisers/"));
+  assert.ok(worker.includes("/publishers/") && worker.includes("/linkbuilder/generate"));
   assert.ok(worker.includes("tracking-links"));
   assert.ok(worker.includes("publisherId: String(env.AWIN_PUBLISHER_ID)"));
   assert.match(worker, /destinationUrl/);
