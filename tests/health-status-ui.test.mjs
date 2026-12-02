@@ -16,7 +16,7 @@ const worker = await readFile(new URL("../worker/src/index.js", import.meta.url)
 test("health diagnostics include all Awin feed and commission schema tables", () => {
   for (const table of ["awin_advertisers","awin_feed_products","awin_commission_groups","awin_commission_sync_state","awin_feed_sync_state"]) {
     assert.ok(worker.includes('"'+table+'"'), "health endpoint must check "+table);
-    assert.ok(worker.includes("FROM "+table), "scheduled audit must query "+table);
+    assert.ok(worker.includes("name = '" + table + "'"), "scheduled audit must check the schema entry for " + table);
   }
 });
 
