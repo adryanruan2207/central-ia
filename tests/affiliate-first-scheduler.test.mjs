@@ -40,4 +40,6 @@ test("pesquisa inicial mantém redes globais em espera até o fluxo brasileiro e
   }
   assert.match(worker, /publishers e anunciantes do Brasil/);
   assert.match(worker, /elegibilidade brasileira/);
+  assert.match(worker, /ready to sell; a first sale is not required/);
+  assert.doesNotMatch(worker, /until the Brazilian sales operation is validated/);
 });
