@@ -2558,7 +2558,7 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
     catch { return json({ error: "destination_url deve ser uma URL HTTPS válida." }, 400); }
     try {
       // Publisher Link Builder API: o endpoint legacy é o fluxo documentado para publishers.
-      // O endpoint v1 /advertisers/{id}/tracking-links é uma Advertiser API e exige acesso à conta do anunciante.
+      // O endpoint da API de anunciantes exige acesso direto à conta do anunciante.
       const endpoint = new URL("https://api.awin.com/publishers/" +
         encodeURIComponent(String(env.AWIN_PUBLISHER_ID)) + "/linkbuilder/generate");
       const parameters = {};
