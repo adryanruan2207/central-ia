@@ -31,3 +31,12 @@ test("Awin partnerships route validates numeric IDs and safe HTTPS logos", () =>
   assert.ok(worker.includes('/^[0-9]+$/.test(String(env.AWIN_PUBLISHER_ID || ""))'));
   assert.ok(worker.includes('item.logoUrl.startsWith("https://")'));
 });
+
+test("Awin partnerships route follows official pagination and reports incomplete results", () => {
+  assert.match(worker, /endpoint\.searchParams\.set\("limit", String\(pageLimit\)\)/);
+  assert.match(worker, /endpoint\.searchParams\.set\("offset", String\(offset\)\)/);
+  assert.match(worker, /payload\.total/);
+  assert.match(worker, /const truncated = total !== null && normalizedAdvertisers\.length < total/);
+  assert.match(worker, /pagesFetched >= 11/);
+  assert.match(worker, /requestedStatuses\.join\(","\)/);
+});

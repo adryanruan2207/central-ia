@@ -2286,38 +2286,58 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
       "ACTIVE", "INVITE_PENDING", "INVITE_REJECTED", "APPLICATION_PENDING",
       "APPLICATION_REJECTED", "ADVERTISER_SUSPENDED", "PUBLISHER_LEFT"
     ]);
-    const requestedStatus = String(url.searchParams.get("partnershipStatus") || "").trim().toUpperCase();
-    if (requestedStatus && !allowedStatuses.has(requestedStatus)) {
+    const requestedStatuses = String(url.searchParams.get("partnershipStatus") || "")
+      .split(",").map(value => value.trim().toUpperCase()).filter(Boolean);
+    if (requestedStatuses.some(status => !allowedStatuses.has(status))) {
       return json({ error: "partnershipStatus não reconhecido pela API Awin." }, 400);
     }
     try {
-      const endpoint = new URL("https://api.awin.com/v1/publishers/" +
-        encodeURIComponent(String(env.AWIN_PUBLISHER_ID)) + "/advertisers");
-      if (requestedStatus) endpoint.searchParams.set("partnershipStatus", requestedStatus);
-      const response = await fetch(endpoint.toString(), {
-        headers: {
-          "Authorization": "Bearer " + env.AWIN_API_TOKEN,
-          "Accept": "application/json"
-        },
-        signal: AbortSignal.timeout(15000)
-      });
-      if (!response.ok) {
-        return json({
-          configured: true, connected: false,
-          upstream_status: response.status,
-          error: response.status === 401 ? "Token Awin inválido ou expirado." :
-            response.status === 403 ? "Token sem permissão Viewer ou superior para consultar parcerias." :
-            "A Awin não conseguiu listar as parcerias desta conta."
-        }, 502);
+      const advertisers = [];
+      const pageLimit = 1000;
+      let total = null;
+      let offset = 0;
+      let pagesFetched = 0;
+      let hasMore = true;
+      while (hasMore && offset <= 10000) {
+        const endpoint = new URL("https://api.awin.com/v1/publishers/" +
+          encodeURIComponent(String(env.AWIN_PUBLISHER_ID)) + "/advertisers");
+        if (requestedStatuses.length) endpoint.searchParams.set("partnershipStatus", requestedStatuses.join(","));
+        endpoint.searchParams.set("limit", String(pageLimit));
+        endpoint.searchParams.set("offset", String(offset));
+        endpoint.searchParams.set("sort", "-partnership.statusUpdatedAt");
+        const response = await fetch(endpoint.toString(), {
+          headers: {
+            "Authorization": "Bearer " + env.AWIN_API_TOKEN,
+            "Accept": "application/json"
+          },
+          signal: AbortSignal.timeout(15000)
+        });
+        if (!response.ok) {
+          return json({
+            configured: true, connected: false,
+            upstream_status: response.status,
+            error: response.status === 401 ? "Token Awin inválido ou expirado." :
+              response.status === 403 ? "Token sem permissão Viewer ou superior para consultar parcerias." :
+              response.status === 429 ? "Limite de consultas da Awin atingido; tente novamente após o intervalo informado." :
+              "A Awin não conseguiu listar as parcerias desta conta."
+          }, 502);
+        }
+        const payload = await response.json();
+        if (!payload || !Array.isArray(payload.results) ||
+            !Number.isInteger(Number(payload.total)) || Number(payload.offset) !== offset) {
+          return json({
+            configured: true, connected: true, synced: false,
+            error: "A resposta paginada da API de parcerias Awin veio em formato inesperado; nenhum status foi alterado."
+          }, 502);
+        }
+        total = Number(payload.total);
+        advertisers.push(...payload.results);
+        pagesFetched += 1;
+        offset += payload.results.length;
+        hasMore = payload.results.length > 0 && offset < total && offset <= 10000;
+        if (pagesFetched >= 11) hasMore = false;
       }
-      const payload = await response.json();
-      if (!payload || !Array.isArray(payload.results)) {
-        return json({
-          configured: true, connected: true, synced: false,
-          error: "A resposta da API de parcerias Awin veio em formato inesperado; nenhum status foi alterado."
-        }, 502);
-      }
-      const advertisers = payload.results.map(item => {
+      const normalizedAdvertisers = advertisers.map(item => {
         const partnership = item && typeof item.partnership === "object" ? item.partnership : {};
         const status = String(partnership.status || "").toUpperCase();
         return {
@@ -2329,21 +2349,26 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
         };
       }).filter(item => /^[0-9]+$/.test(item.advertiser_id) && item.advertiser_name);
       const counts = {};
-      for (const item of advertisers) counts[item.partnership_status] = (counts[item.partnership_status] || 0) + 1;
+      for (const item of normalizedAdvertisers) counts[item.partnership_status] = (counts[item.partnership_status] || 0) + 1;
       const checkedAt = new Date().toISOString();
+      const truncated = total !== null && normalizedAdvertisers.length < total;
       await record(env, "awin_advertiser_partnerships_synced", JSON.stringify({
         publisher_id: String(env.AWIN_PUBLISHER_ID),
-        total: advertisers.length, counts, requested_status: requestedStatus || null,
-        checked_at: checkedAt
+        total: normalizedAdvertisers.length, reported_total: total, counts,
+        requested_statuses: requestedStatuses, pages_fetched: pagesFetched,
+        truncated, checked_at: checkedAt
       }));
       return json({
         configured: true, connected: true, synced: true,
         source: "Awin Publisher Partnerships API",
         publisher_id: String(env.AWIN_PUBLISHER_ID),
         checked_at: checkedAt,
-        count: advertisers.length,
+        count: normalizedAdvertisers.length,
+        reported_total: total,
+        pages_fetched: pagesFetched,
+        truncated,
         counts,
-        advertisers,
+        advertisers: normalizedAdvertisers,
         notice: "Status consultados diretamente da Awin. Esta consulta não envia candidaturas, não aceita convites e não altera aprovações."
       });
     } catch {
