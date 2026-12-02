@@ -14,6 +14,8 @@ test("Awin commission is auto-applied only when one current percentage group is 
   assert.ok(worker.includes("currentGroups.length === 1"));
   assert.ok(worker.includes("candidate.commission_type === \"percentage\""));
   assert.ok(worker.includes("conditions.length === 0"));
+  assert.ok(worker.includes("groupCacheFresh"));
+  assert.ok(worker.includes("24 * 60 * 60 * 1000"));
   assert.ok(worker.includes("commission_ambiguous"));
   assert.ok(worker.includes("awin_product_commission_verified"));
 });
