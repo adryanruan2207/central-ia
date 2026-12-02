@@ -464,36 +464,36 @@ async function syncAwinTransactionSnapshot(env, nowIso) {
 async function runMinuteHealthAudit(env, checkedAt) {
  const checks = [
   ["database", () => env.DB.prepare("SELECT 1 AS ok").first()],
-  ["tasks_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM tasks").first()],
-  ["activity_log_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM activity_log").first()],
+  ["tasks_table", () => env.DB.prepare("SELECT 1 AS ok FROM tasks LIMIT 1").first()],
+  ["activity_log_table", () => env.DB.prepare("SELECT 1 AS ok FROM activity_log LIMIT 1").first()],
   ["products_table", () => env.DB.prepare("SELECT id, name, marketplace, product_url, affiliate_url, affiliate_program_id, commission_rate, notes, status, created_at, updated_at FROM affiliate_products LIMIT 1").first()],
-  ["suppliers_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM supplier_leads").first()],
-  ["affiliate_programs_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM affiliate_programs").first()],
-  ["publication_queue_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM publication_queue").first()],
-  ["chat_history_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM chat_messages").first()],
-  ["notifications_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM notifications").first()],
-  ["health_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM system_health_checks").first()],
-  ["awin_advertisers_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM awin_advertisers").first()],
-  ["awin_feed_products_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM awin_feed_products").first()],
-  ["awin_commission_groups_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM awin_commission_groups").first()],
-  ["awin_commission_sync_state_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM awin_commission_sync_state").first()],
-  ["awin_feed_sync_state_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM awin_feed_sync_state").first()]
+  ["suppliers_table", () => env.DB.prepare("SELECT 1 AS ok FROM supplier_leads LIMIT 1").first()],
+  ["affiliate_programs_table", () => env.DB.prepare("SELECT 1 AS ok FROM affiliate_programs LIMIT 1").first()],
+  ["publication_queue_table", () => env.DB.prepare("SELECT 1 AS ok FROM publication_queue LIMIT 1").first()],
+  ["chat_history_table", () => env.DB.prepare("SELECT 1 AS ok FROM chat_messages LIMIT 1").first()],
+  ["notifications_table", () => env.DB.prepare("SELECT 1 AS ok FROM notifications LIMIT 1").first()],
+  ["health_table", () => env.DB.prepare("SELECT 1 AS ok FROM system_health_checks LIMIT 1").first()],
+  ["awin_advertisers_table", () => env.DB.prepare("SELECT 1 AS ok FROM awin_advertisers LIMIT 1").first()],
+  ["awin_feed_products_table", () => env.DB.prepare("SELECT 1 AS ok FROM awin_feed_products LIMIT 1").first()],
+  ["awin_commission_groups_table", () => env.DB.prepare("SELECT 1 AS ok FROM awin_commission_groups LIMIT 1").first()],
+  ["awin_commission_sync_state_table", () => env.DB.prepare("SELECT 1 AS ok FROM awin_commission_sync_state LIMIT 1").first()],
+  ["awin_feed_sync_state_table", () => env.DB.prepare("SELECT 1 AS ok FROM awin_feed_sync_state LIMIT 1").first()]
  ];
  const results = await Promise.all(checks.map(async ([name, test]) => {
   try { await test(); return {name, ok:true}; }
   catch (error) { return {name, ok:false, error:String(error?.message || error).slice(0,180)}; }
  }));
- let taskFlow = {stale_processing:0, queued_over_24h:0, failed:0};
+ let taskFlow = {stale_processing:false, queued_over_24h:false, failed:false};
  try {
   const staleBefore = new Date(Date.now()-45*60*1000).toISOString();
   const queuedBefore = new Date(Date.now()-24*60*60*1000).toISOString();
   const [stale, queued, failed] = await Promise.all([
-   env.DB.prepare("SELECT COUNT(*) AS total FROM tasks WHERE status = 'processing' AND updated_at < ?").bind(staleBefore).first(),
-   env.DB.prepare("SELECT COUNT(*) AS total FROM tasks WHERE status = 'queued' AND created_at < ? AND requires_approval = 0").bind(queuedBefore).first(),
-   env.DB.prepare("SELECT COUNT(*) AS total FROM tasks WHERE status = 'failed'").first()
+   env.DB.prepare("SELECT 1 AS found FROM tasks WHERE status = 'processing' AND updated_at < ? LIMIT 1").bind(staleBefore).first(),
+   env.DB.prepare("SELECT 1 AS found FROM tasks WHERE status = 'queued' AND created_at < ? AND requires_approval = 0 LIMIT 1").bind(queuedBefore).first(),
+   env.DB.prepare("SELECT 1 AS found FROM tasks WHERE status = 'failed' LIMIT 1").first()
   ]);
-  taskFlow = {stale_processing:Number(stale?.total||0),queued_over_24h:Number(queued?.total||0),failed:Number(failed?.total||0)};
-  results.push({name:"task_flow",ok:taskFlow.stale_processing===0 && taskFlow.queued_over_24h===0, ...((taskFlow.stale_processing||taskFlow.queued_over_24h)?{error:"Existem tarefas paradas que precisam de recuperação ou revisão."}:{})});
+  taskFlow = {stale_processing:Boolean(stale),queued_over_24h:Boolean(queued),failed:Boolean(failed)};
+  results.push({name:"task_flow",ok:!taskFlow.stale_processing && !taskFlow.queued_over_24h, ...((taskFlow.stale_processing||taskFlow.queued_over_24h)?{error:"Existem tarefas paradas que precisam de recuperação ou revisão."}:{})});
  } catch(error) {
   results.push({name:"task_flow",ok:false,error:String(error?.message||error).slice(0,180)});
  }
