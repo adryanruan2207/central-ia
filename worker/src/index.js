@@ -466,7 +466,7 @@ async function runMinuteHealthAudit(env, checkedAt) {
   ["database", () => env.DB.prepare("SELECT 1 AS ok").first()],
   ["tasks_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM tasks").first()],
   ["activity_log_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM activity_log").first()],
-  ["products_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM affiliate_products").first()],
+  ["products_table", () => env.DB.prepare("SELECT id, name, marketplace, product_url, affiliate_url, affiliate_program_id, commission_rate, notes, status, created_at, updated_at FROM affiliate_products LIMIT 1").first()],
   ["suppliers_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM supplier_leads").first()],
   ["affiliate_programs_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM affiliate_programs").first()],
   ["publication_queue_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM publication_queue").first()],
@@ -647,7 +647,17 @@ async function handle(request, env) {
           catch { return [table,false]; }
         }));
         database.tables = Object.fromEntries(checks);
-        database.schema_ready = checks.every(([,ok]) => ok);
+        const productColumnsRequired = ["id","name","marketplace","product_url","affiliate_url","affiliate_program_id","commission_rate","notes","status","created_at","updated_at"];
+        try {
+          const columnInfo = await env.DB.prepare("PRAGMA table_info(affiliate_products)").all();
+          const existingColumns = new Set((columnInfo.results || []).map(column => String(column.name)));
+          database.product_columns = Object.fromEntries(productColumnsRequired.map(column => [column, existingColumns.has(column)]));
+          database.missing_product_columns = productColumnsRequired.filter(column => !existingColumns.has(column));
+        } catch (error) {
+          database.product_columns_error = String(error?.message || error).slice(0,160);
+          database.missing_product_columns = productColumnsRequired;
+        }
+        database.schema_ready = checks.every(([,ok]) => ok) && (database.missing_product_columns || []).length === 0;
       } catch (error) {
         database.error = String(error?.message || error).slice(0,160);
       }
