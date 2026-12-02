@@ -25,3 +25,9 @@ test("Awin advertiser partnerships route reads official partnership statuses wit
   assert.match(worker, /awin_advertiser_partnerships_synced/);
   assert.match(worker, /não envia candidaturas, não aceita convites e não altera aprovações/);
 });
+
+
+test("Awin partnerships route validates numeric IDs and safe HTTPS logos", () => {
+  assert.ok(worker.includes('/^[0-9]+$/.test(String(env.AWIN_PUBLISHER_ID || ""))'));
+  assert.ok(worker.includes('item.logoUrl.startsWith("https://")'));
+});
