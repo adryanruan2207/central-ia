@@ -2546,14 +2546,14 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
   }
 
   if (url.pathname === "/integrations/awin/tracking-link" && request.method === "POST") {
-    if (!env.AWIN_API_TOKEN || !/^\\d+$/.test(String(env.AWIN_PUBLISHER_ID || ""))) return json({ error: "Conexão Awin ainda não configurada." }, 503);
+    if (!env.AWIN_API_TOKEN || !/^\d+$/.test(String(env.AWIN_PUBLISHER_ID || ""))) return json({ error: "Conexão Awin ainda não configurada." }, 503);
     let body;
     try { body = await request.json(); } catch { return json({ error: "JSON inválido." }, 400); }
     const advertiserId = String(body.advertiser_id || "");
     const destinationUrl = typeof body.destination_url === "string" ? body.destination_url.trim() : "";
     const campaign = typeof body.campaign === "string" ? body.campaign.trim().slice(0, 100) : "";
     const clickref = typeof body.clickref === "string" ? body.clickref.trim().slice(0, 100) : "";
-    if (!/^\\d+$/.test(advertiserId)) return json({ error: "advertiser_id numérico é obrigatório." }, 400);
+    if (!/^\d+$/.test(advertiserId)) return json({ error: "advertiser_id numérico é obrigatório." }, 400);
     try { const parsed = new URL(destinationUrl); if (parsed.protocol !== "https:") throw new Error("HTTPS obrigatório"); }
     catch { return json({ error: "destination_url deve ser uma URL HTTPS válida." }, 400); }
     try {
@@ -2575,7 +2575,7 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
         signal: AbortSignal.timeout(15000)
       });
       const payload = await response.json().catch(() => ({}));
-      if (!response.ok || typeof payload.url !== "string" || !/^https:\\/\\//i.test(payload.url)) {
+      if (!response.ok || typeof payload.url !== "string" || !/^https:\/\//i.test(payload.url)) {
         const message = response.status === 401 ? "Token Awin inválido ou expirado."
           : response.status === 403 ? "A conta não tem permissão para gerar links desse anunciante."
           : response.status === 422 ? "O Publisher não tem vínculo ativo com esse anunciante ou o destino não é permitido."
