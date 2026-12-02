@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "worker/migrations/0018_awin_advertisers.sql"
+      - "worker/migrations/0019_awin_feed_products.sql"
       - ".github/workflows/apply-awin-advertisers-schema.yml"
 
 permissions:
@@ -31,4 +32,6 @@ jobs:
           test -n "$CLOUDFLARE_ACCOUNT_ID"
       - name: Apply idempotent Awin schema without scanning D1 rows
         working-directory: worker
-        run: wrangler d1 execute central-ia-db --remote --file=migrations/0018_awin_advertisers.sql
+        run: |
+          wrangler d1 execute central-ia-db --remote --file=migrations/0018_awin_advertisers.sql
+          wrangler d1 execute central-ia-db --remote --file=migrations/0019_awin_feed_products.sql
