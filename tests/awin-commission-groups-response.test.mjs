@@ -15,3 +15,13 @@ test("both Awin commission endpoints use the compatible response parser", () => 
   assert.equal((worker.match(/const groups = getAwinCommissionGroups\(payload\);/g) || []).length, 2);
   assert.match(worker, /const group = groups\.find\(item => String\(item\.groupId \?\? ""\) === commissionGroupId\)/);
 });
+
+
+test("Awin advertiser partnerships route reads official partnership statuses without mutating approvals", () => {
+  assert.match(worker, /url\.pathname === "\/integrations\/awin\/advertisers"/);
+  assert.match(worker, /https:\/\/api\.awin\.com\/v1\/publishers\//);
+  assert.match(worker, /Array\.isArray\(payload\.results\)/);
+  assert.match(worker, /partnership\.status/);
+  assert.match(worker, /awin_advertiser_partnerships_synced/);
+  assert.match(worker, /não envia candidaturas, não aceita convites e não altera aprovações/);
+});
