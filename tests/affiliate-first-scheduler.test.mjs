@@ -12,7 +12,7 @@ test("cron prioriza programas de afiliados e pesquisa a cada seis horas", () => 
   assert.match(worker, /const cycleIndex = Math\.floor\(Date\.now\(\) \/ programResearchIntervalMs\)/);
   assert.match(worker, /const selectedPrograms = Array\.from/);
   assert.match(worker, /for \(const program of selectedPrograms\)/);
-  const ids = ["awin", "cj-affiliate", "impact", "rakuten", "partnerstack", "ebay-partner", "aliexpress-portals", "hotmart", "amazon-associates", "clickbank", "digistore24", "awin-tradedoubler", "webgains", "partnerize"];
+  const ids = ["awin", "amazon-associates", "hotmart"];
   const schedulerStart = worker.indexOf("const programs = [", worker.indexOf("programResearchIntervalMs"));
   const schedulerEnd = worker.indexOf("];", schedulerStart);
   const scheduler = worker.slice(schedulerStart, schedulerEnd);
@@ -28,4 +28,16 @@ test("pesquisa automática de fornecedores fica pausada durante a etapa de afili
   assert.match(scheduled, /Modo afiliados primeiro/);
   assert.doesNotMatch(scheduled, /automatic_supplier_discovery/);
   assert.match(worker, /url\.pathname === "\/affiliates\/suppliers"/);
+});
+
+
+test("pesquisa inicial não ativa redes internacionais antes das primeiras vendas brasileiras", () => {
+  const schedulerStart = worker.indexOf("const programs = [", worker.indexOf("programResearchIntervalMs"));
+  const schedulerEnd = worker.indexOf("];", schedulerStart);
+  const scheduler = worker.slice(schedulerStart, schedulerEnd);
+  for (const id of ["cj-affiliate", "impact", "rakuten", "partnerstack", "ebay-partner", "aliexpress-portals", "clickbank", "digistore24", "awin-tradedoubler", "webgains", "partnerize"]) {
+    assert.ok(!scheduler.includes('id: "' + id + '"'), "rede internacional não deve entrar no ciclo inicial: " + id);
+  }
+  assert.match(worker, /publishers e anunciantes do Brasil/);
+  assert.match(worker, /elegibilidade brasileira/);
 });
