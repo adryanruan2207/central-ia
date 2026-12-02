@@ -2599,6 +2599,78 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
   }
 
 
+
+  if (url.pathname === "/integrations/awin/product-feed/sync" && request.method === "POST") {
+    if (!env.DB || !env.AWIN_API_TOKEN || !/^\\d+$/.test(String(env.AWIN_PUBLISHER_ID || ""))) return json({ error: "Conexão Awin ou banco D1 ainda não configurado." }, 503);
+    let body;
+    try { body = await request.json(); } catch { return json({ error: "JSON inválido." }, 400); }
+    const advertiserId = String(body.advertiser_id || "");
+    const locale = typeof body.locale === "string" ? body.locale.trim() : "";
+    if (!/^\\d+$/.test(advertiserId) || !/^[a-z]{2}_[A-Z]{2}$/.test(locale)) return json({ error: "Informe advertiser_id numérico e locale no formato pt_BR." }, 400);
+    const partnership = await env.DB.prepare("SELECT advertiser_name FROM awin_advertisers WHERE publisher_id = ? AND advertiser_id = ? AND partnership_status = 'ACTIVE' LIMIT 1").bind(String(env.AWIN_PUBLISHER_ID), advertiserId).first();
+    if (!partnership) return json({ error: "Feed bloqueado: anunciante sem parceria ACTIVE confirmada no cache Awin." }, 409);
+    try {
+      const feedUrl = "https://api.awin.com/publishers/" + encodeURIComponent(String(env.AWIN_PUBLISHER_ID)) + "/awinfeeds/download/" + encodeURIComponent(advertiserId + "-retail-" + locale + ".jsonl");
+      const response = await fetch(feedUrl, { headers: { "Authorization": "Bearer " + env.AWIN_API_TOKEN, "Accept": "application/json" }, signal: AbortSignal.timeout(30000) });
+      if (!response.ok) return json({ error: response.status === 401 ? "Token Awin inválido ou expirado." : response.status === 403 ? "A Awin não concedeu acesso ao feed deste anunciante." : response.status === 404 ? "Feed não encontrado para este anunciante e idioma." : "Não foi possível baixar o feed de produtos Awin.", upstream_status: response.status }, response.status === 429 ? 429 : 502);
+      const contentLength = Number(response.headers.get("Content-Length") || 0);
+      if (contentLength > 8 * 1024 * 1024) return json({ error: "Feed acima do limite seguro de 8 MB por execução." }, 413);
+      const raw = await response.text();
+      if (raw.length > 8 * 1024 * 1024) return json({ error: "Feed acima do limite seguro de 8 MB por execução." }, 413);
+      const lines = raw.split(/\\r?\\n/).map(line => line.trim()).filter(Boolean);
+      if (!lines.length) return json({ error: "Feed vazio; nenhum produto foi alterado." }, 502);
+      let parsedLines;
+      try { parsedLines = lines.map(line => JSON.parse(line)); } catch { return json({ error: "Feed JSONL incompleto ou inválido; nenhum produto foi alterado." }, 502); }
+      const finalRecord = parsedLines[parsedLines.length - 1];
+      if (finalRecord && (finalRecord.error || (finalRecord.message && !finalRecord.product_details))) return json({ error: "A última linha do feed indica falha ou download incompleto; nenhum produto foi alterado." }, 502);
+      const products = [];
+      for (const item of parsedLines) {
+        const meta = item?.meta || {};
+        if (meta.advertiser_id !== undefined && String(meta.advertiser_id) !== advertiserId) return json({ error: "Feed retornou advertiser_id diferente do solicitado; nenhum produto foi alterado." }, 502);
+        const details = item?.product_details || item;
+        const basic = details?.product_basic || {};
+        const priceInfo = details?.price_and_availability || {};
+        const identifiers = details?.product_identifiers || {};
+        const productId = String(basic.id || "").trim().slice(0, 80);
+        const title = String(basic.title || "").trim().slice(0, 160);
+        const productUrl = typeof basic.link === "string" ? basic.link.trim() : "";
+        const affiliateUrl = typeof basic.aw_deep_link === "string" ? basic.aw_deep_link.trim() : "";
+        const imageUrl = typeof basic.image_link === "string" ? basic.image_link.trim() : "";
+        if (!productId || !title || !/^https:\\/\\//i.test(productUrl) || !/^https:\\/\\//i.test(affiliateUrl)) continue;
+        let price = null, currency = null;
+        const priceMatch = String(priceInfo.price || "").trim().match(/^([0-9]+(?:[.,][0-9]+)?)\\s+([A-Z]{3})$/);
+        if (priceMatch) { price = Number(priceMatch[1].replace(",", ".")); currency = priceMatch[2]; }
+        products.push({ productId, title, description: String(basic.description || "").slice(0, 5000), productUrl, affiliateUrl,
+          imageUrl: /^https:\\/\\//i.test(imageUrl) ? imageUrl : null, price: Number.isFinite(price) ? price : null, currency,
+          availability: String(priceInfo.availability || "").slice(0, 40) || null,
+          brand: String(identifiers.brand || "").slice(0, 100) || null, gtin: String(identifiers.gtin || "").slice(0, 32) || null });
+        if (products.length >= 1000) break;
+      }
+      if (!products.length) return json({ error: "Nenhum produto com link original e deep link HTTPS válido foi encontrado; nenhum dado foi gravado." }, 422);
+      const syncedAt = new Date().toISOString();
+      const statements = products.map(product => env.DB.prepare(
+        "INSERT INTO awin_feed_products (publisher_id, advertiser_id, feed_locale, product_id, title, description, product_url, affiliate_url, image_url, price, currency, availability, brand, gtin, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(publisher_id, advertiser_id, feed_locale, product_id) DO UPDATE SET title=excluded.title, description=excluded.description, product_url=excluded.product_url, affiliate_url=excluded.affiliate_url, image_url=excluded.image_url, price=excluded.price, currency=excluded.currency, availability=excluded.availability, brand=excluded.brand, gtin=excluded.gtin, synced_at=excluded.synced_at"
+      ).bind(String(env.AWIN_PUBLISHER_ID), advertiserId, locale, product.productId, product.title, product.description, product.productUrl, product.affiliateUrl, product.imageUrl, product.price, product.currency, product.availability, product.brand, product.gtin, syncedAt));
+      for (let i = 0; i < statements.length; i += 100) await env.DB.batch(statements.slice(i, i + 100));
+      const truncated = parsedLines.length > products.length || products.length >= 1000;
+      await record(env, "awin_product_feed_sync_success", JSON.stringify({ advertiser_id: advertiserId, advertiser_name: partnership.advertiser_name, locale, products_saved: products.length, truncated, synced_at: syncedAt }));
+      return json({ synced: true, advertiser_id: advertiserId, advertiser_name: partnership.advertiser_name, locale, products_saved: products.length, truncated, synced_at: syncedAt, notice: "Produtos, preços, disponibilidade e deep links vieram do feed oficial Awin. Comissão não é fornecida por este feed e precisa ser verificada separadamente." });
+    } catch (error) {
+      await record(env, "awin_product_feed_sync_failed", JSON.stringify({ advertiser_id: advertiserId, locale, reason: String(error?.message || "unknown").slice(0, 180) }));
+      return json({ error: "Falha ao processar o feed de produtos Awin." }, 502);
+    }
+  }
+
+  if (url.pathname === "/integrations/awin/product-feed" && request.method === "GET") {
+    if (!env.DB || !/^\\d+$/.test(String(env.AWIN_PUBLISHER_ID || ""))) return json({ error: "Conexão Awin ou banco D1 ainda não configurado." }, 503);
+    const advertiserId = url.searchParams.get("advertiser_id") || "";
+    const locale = url.searchParams.get("locale") || "pt_BR";
+    const limit = Math.min(500, Math.max(1, Number(url.searchParams.get("limit") || 100)));
+    if (!/^\\d+$/.test(advertiserId) || !/^[a-z]{2}_[A-Z]{2}$/.test(locale)) return json({ error: "Informe advertiser_id e locale válidos." }, 400);
+    const result = await env.DB.prepare("SELECT advertiser_id, feed_locale, product_id, title, description, product_url, affiliate_url, image_url, price, currency, availability, brand, gtin, synced_at FROM awin_feed_products WHERE publisher_id = ? AND advertiser_id = ? AND feed_locale = ? ORDER BY title LIMIT ?").bind(String(env.AWIN_PUBLISHER_ID), advertiserId, locale, limit).all();
+    return json({ count: (result.results || []).length, products: result.results || [] });
+  }
+
   if (url.pathname === "/integrations/awin/summary" && request.method === "GET") {
     const latest = await env.DB.prepare("SELECT details, created_at FROM activity_log WHERE event = 'awin_auto_sync_success' ORDER BY created_at DESC LIMIT 1").first();
     if (!latest) return json({ configured: Boolean(env.AWIN_API_TOKEN && env.AWIN_PUBLISHER_ID), synced: false, message: "Ainda não existe sincronização real da Awin." });
