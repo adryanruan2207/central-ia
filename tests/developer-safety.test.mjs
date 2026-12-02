@@ -510,11 +510,11 @@ test("integração Awin consulta comissões oficiais e gera links somente por AP
   assert.match(worker, /AWIN_PUBLISHER_ID/);
   assert.match(worker, /commissionGroup/);
   assert.ok(worker.includes("/publishers/") && worker.includes("/linkbuilder/generate"));
-  assert.ok(worker.includes("tracking-links"));
-  assert.ok(worker.includes("publisherId: String(env.AWIN_PUBLISHER_ID)"));
+  assert.ok(worker.includes("advertiserId: Number(advertiserId)"));
   assert.match(worker, /destinationUrl/);
   assert.ok(worker.includes('parsed.protocol !== "https:"'));
-  assert.match(worker, /Awin Tracking Links API v1/);
+  assert.match(worker, /Awin Publisher Link Builder API/);
+  assert.doesNotMatch(worker, /\\/v1\\/advertisers\\/.*\\/tracking-links/);
   assert.equal(worker.includes("console.log(env.AWIN_API_TOKEN"), false);
   assert.equal(worker.includes("console.error(env.AWIN_API_TOKEN"), false);
 });
