@@ -183,6 +183,67 @@ async function syncAwinAdvertiserPartnerships(env, nowIso) {
 }
 
 
+async function createNextAffiliateCampaignDraft(env, nowIso) {
+  if (!env.API_TOKEN || !env.AI) return { skipped: true, reason: "internal_api_or_workers_ai_missing" };
+  const lastAttempt = await env.DB.prepare(
+    "SELECT created_at FROM activity_log WHERE event = 'automatic_affiliate_campaign_draft_attempt' ORDER BY created_at DESC LIMIT 1"
+  ).first();
+  const lastAttemptMs = Date.parse(lastAttempt?.created_at || "");
+  if (Number.isFinite(lastAttemptMs) && Date.parse(nowIso) - lastAttemptMs < 6 * 60 * 60 * 1000) {
+    return { skipped: true, reason: "six_hour_campaign_draft_cooldown" };
+  }
+  await record(env, "automatic_affiliate_campaign_draft_attempt", JSON.stringify({
+    attempted_at: nowIso, interval_hours: 6, source: "campaign_readiness_gate"
+  }));
+  const headers = { "Authorization": "Bearer " + env.API_TOKEN };
+  try {
+    const readinessResponse = await handle(new Request("https://central-ia.internal/affiliates/campaign-readiness", { headers }), env);
+    if (!readinessResponse.ok) throw new Error("Campaign readiness HTTP " + readinessResponse.status);
+    const readiness = await readinessResponse.json();
+    const candidates = (Array.isArray(readiness.products) ? readiness.products : [])
+      .filter(item => item.campaign_status === "ready" && typeof item.id === "string")
+      .sort((a, b) => Number(b.commission_rate || 0) - Number(a.commission_rate || 0) ||
+        Number(a.research_age_days || 0) - Number(b.research_age_days || 0) ||
+        String(a.name || "").localeCompare(String(b.name || "")));
+    for (const product of candidates) {
+      const existing = await env.DB.prepare(
+        "SELECT id FROM activity_log WHERE event = 'affiliate_campaign_kit_created' AND json_valid(details) AND json_extract(details, '$.product_id') = ? LIMIT 1"
+      ).bind(product.id).first();
+      if (existing) continue;
+      const draftResponse = await handle(new Request("https://central-ia.internal/affiliates/campaign-kit", {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ product_id: product.id, platform: "instagram", variation_index: 1 })
+      }), env);
+      const draft = await draftResponse.json().catch(() => ({}));
+      if (!draftResponse.ok || !draft.publication_draft_id) {
+        const message = String(draft.error || "Não foi possível criar o rascunho").slice(0, 220);
+        await record(env, "automatic_affiliate_campaign_draft_failed", JSON.stringify({
+          product_id: product.id, product: product.name, error: message, attempted_at: nowIso
+        }));
+        return { created: false, product_id: product.id, error: message };
+      }
+      const summary = {
+        product_id: product.id, product: product.name, platform: "instagram",
+        publication_draft_id: draft.publication_draft_id, kit_id: draft.kit_id,
+        commission_rate: product.commission_rate, created_at: draft.created_at || nowIso,
+        published_externally: false
+      };
+      await record(env, "automatic_affiliate_campaign_draft_completed", JSON.stringify(summary));
+      return { created: true, ...summary };
+    }
+    const summary = { created: false, reason: "no_ready_undrafted_products", readiness_count: Number(readiness.count || 0),
+      ready_count: Number(readiness.ready || 0), checked_at: nowIso };
+    await record(env, "automatic_affiliate_campaign_draft_no_candidate", JSON.stringify(summary));
+    return summary;
+  } catch (error) {
+    const message = String(error?.message || "Falha na geração automática de campanha").slice(0, 240);
+    await record(env, "automatic_affiliate_campaign_draft_failed", JSON.stringify({ error: message, attempted_at: nowIso }));
+    return { created: false, error: message };
+  }
+}
+
+
 async function syncNextAwinProductFeed(env, nowIso) {
   if (!env.AWIN_API_TOKEN || !/^[0-9]+$/.test(String(env.AWIN_PUBLISHER_ID || ""))) {
     return { skipped: true, reason: "awin_credentials_missing" };
@@ -1582,7 +1643,7 @@ Regras obrigatórias de integridade: trate os benefícios e fatos fornecidos com
     try { affiliateHost = new URL(item.affiliate_url).hostname; } catch { return json({ error: "Link de afiliado inválido." }, 422); }
     const notes = String(item.notes || "").slice(0, 1800);
     const prompt = `Prepare um kit de campanha de afiliado em português brasileiro pronto para a rotina automática da CENTRAL IA.
-Produto: ${item.name}. Marketplace: ${item.marketplace}. Programa aprovado cadastrado: ${item.program_name}. Comissão cadastrada: ${item.commission_rate}% (não prometa recebimento). Fonte de comissão informada: ${item.commission_source_url}. Essa URL foi apenas cadastrada, não foi lida nem validada como evidência; não diga que a taxa foi verificada.
+Produto: ${item.name}. Marketplace: ${item.marketplace}. Programa aprovado cadastrado: ${item.program_name}. Comissão percentual confirmada pela API oficial Awin: ${item.commission_rate}% em ${item.awin_commission_verified_at}. A confirmação vale para o grupo e as condições retornadas nessa data; não prometa recebimento nem comissão em toda venda. Fonte: ${item.commission_source_url}.
 Página original: ${item.product_url}. Host do link rastreável cadastrado: ${affiliateHost}. Plataforma: ${platform}.
 Ângulo obrigatório desta variação: ${creativeAngle}. Faça esta versão realmente diferente das outras duas: use o ângulo como eixo do gancho, das cenas, da narração e da legenda; não apenas troque palavras.
 Adaptação de formato: para TikTok, priorize ritmo nativo, gancho imediato e linguagem conversacional; para Instagram Reels, priorize clareza visual, salvamentos e compartilhamentos sem prometer desempenho; para YouTube Shorts, priorize contexto rápido, sequência narrativa e conclusão objetiva; para Facebook, priorize compreensão sem áudio e texto acessível. Respeite sempre o limite de até 30 segundos.
@@ -3285,6 +3346,14 @@ export default {
           if (!feedSync.skipped) await record(env, "awin_product_feed_auto_sync_completed", JSON.stringify(feedSync));
         } catch (error) {
           await record(env, "awin_product_feed_auto_sync_failed", String(error?.message || "Falha na sincronização automática de feed Awin").slice(0, 240));
+        }
+      }
+      if (env.API_TOKEN && env.AI) {
+        try {
+          const campaignDraft = await createNextAffiliateCampaignDraft(env, now);
+          if (!campaignDraft.skipped) await record(env, "automatic_affiliate_campaign_draft_cycle", JSON.stringify(campaignDraft));
+        } catch (error) {
+          await record(env, "automatic_affiliate_campaign_draft_failed", String(error?.message || "Falha no ciclo automático de campanhas").slice(0, 240));
         }
       }
       if (env.AWIN_API_TOKEN && env.AWIN_PUBLISHER_ID) {
