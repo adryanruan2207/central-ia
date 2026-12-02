@@ -11,6 +11,8 @@ test("Awin product feeds are discovered automatically for active advertisers aft
   assert.match(worker, /c\.last_synced_at >= \?/);
   assert.match(worker, /syncNextAwinProductFeed\(env, now\)/);
   assert.match(worker, /locale: "pt_BR"/);
+  assert.match(worker, /!\^\[0-9\]\+\$/.source);
+  assert.ok(worker.includes("raw.split(/\\r?\\n/)"));
 });
 
 test("Automatic Awin feed sync is limited to one advertiser per five-minute cron and retries after 24 hours", () => {
