@@ -3708,7 +3708,7 @@ export default {
       const campaignPrefix = "CENTRAL IA AUTO • " + campaignDay + " •";
       const campaignCountRow = await env.DB.prepare(
         "SELECT id FROM publication_queue WHERE title LIKE ? LIMIT 9"
-      ).bind(campaignPrefix + "%").first();
+      ).bind(campaignPrefix + "%").all();
       const campaignDraftsToday = (campaignCountRow.results || []).length;
       if (campaignDraftsToday < 9 && env.AI) {
         try {
