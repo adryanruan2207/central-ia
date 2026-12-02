@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 const worker = await readFile(new URL("../worker/src/index.js", import.meta.url), "utf8");
-const migration = await readFile(new URL("../worker/migrations/0019_awin_commission_groups.sql", import.meta.url), "utf8");
+const migration = await readFile(new URL("../worker/migrations/0020_awin_commission_groups.sql", import.meta.url), "utf8");
 
 test("Awin commission groups are synchronized only for active advertiser partnerships", () => {
   assert.match(worker, /async function syncAwinCommissionGroups/);

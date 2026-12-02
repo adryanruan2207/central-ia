@@ -218,10 +218,10 @@ async function syncAwinCommissionGroups(env, nowIso) {
           JSON.stringify(Array.isArray(group.conditions) ? group.conditions : []).slice(0, 4000),
           nowIso, nowIso, nowIso));
       }
-      await env.DB.prepare(
-        "UPDATE awin_commission_groups SET is_current = 0, updated_at = ? WHERE publisher_id = ? AND advertiser_id = ?"
-      ).bind(nowIso, String(env.AWIN_PUBLISHER_ID), advertiserId).run();
       for (let i = 0; i < statements.length; i += 100) await env.DB.batch(statements.slice(i, i + 100));
+      await env.DB.prepare(
+        "UPDATE awin_commission_groups SET is_current = 0, updated_at = ? WHERE publisher_id = ? AND advertiser_id = ? AND last_synced_at < ?"
+      ).bind(nowIso, String(env.AWIN_PUBLISHER_ID), advertiserId, nowIso).run();
       await env.DB.prepare(
         "INSERT INTO awin_commission_sync_state (publisher_id, advertiser_id, advertiser_name, last_synced_at, last_attempt_at, group_count, last_error) VALUES (?, ?, ?, ?, ?, ?, NULL) ON CONFLICT(publisher_id, advertiser_id) DO UPDATE SET advertiser_name=excluded.advertiser_name, last_synced_at=excluded.last_synced_at, last_attempt_at=excluded.last_attempt_at, group_count=excluded.group_count, last_error=NULL"
       ).bind(String(env.AWIN_PUBLISHER_ID), advertiserId, advertiser.advertiser_name, nowIso, nowIso, statements.length).run();
