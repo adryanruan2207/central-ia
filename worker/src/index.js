@@ -472,7 +472,12 @@ async function runMinuteHealthAudit(env, checkedAt) {
   ["publication_queue_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM publication_queue").first()],
   ["chat_history_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM chat_messages").first()],
   ["notifications_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM notifications").first()],
-  ["health_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM system_health_checks").first()]
+  ["health_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM system_health_checks").first()],
+  ["awin_advertisers_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM awin_advertisers").first()],
+  ["awin_feed_products_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM awin_feed_products").first()],
+  ["awin_commission_groups_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM awin_commission_groups").first()],
+  ["awin_commission_sync_state_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM awin_commission_sync_state").first()],
+  ["awin_feed_sync_state_table", () => env.DB.prepare("SELECT COUNT(*) AS total FROM awin_feed_sync_state").first()]
  ];
  const results = await Promise.all(checks.map(async ([name, test]) => {
   try { await test(); return {name, ok:true}; }
@@ -636,7 +641,7 @@ async function handle(request, env) {
       try {
         await env.DB.prepare("SELECT 1 AS ok").first();
         database.ok = true;
-        const requiredTables = ["tasks","activity_log","affiliate_products","supplier_leads","affiliate_programs","publication_queue","chat_messages","notifications","system_health_checks","commerce_accounts","advertiser_leads"];
+        const requiredTables = ["tasks","activity_log","affiliate_products","supplier_leads","affiliate_programs","publication_queue","chat_messages","notifications","system_health_checks","commerce_accounts","advertiser_leads","awin_advertisers","awin_feed_products","awin_commission_groups","awin_commission_sync_state","awin_feed_sync_state"];
         const checks = await Promise.all(requiredTables.map(async table => {
           try { await env.DB.prepare("SELECT 1 FROM " + table + " LIMIT 1").first(); return [table,true]; }
           catch { return [table,false]; }
