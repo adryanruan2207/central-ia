@@ -51,7 +51,7 @@ test("Awin advertiser partnership sync is scheduled, idempotent, and persists by
 });
 
 test("Awin tracking links use the documented Publisher Link Builder API, not the advertiser API", () => {
-  assert.ok(worker.includes('"/publishers/"') && worker.includes('"/linkbuilder/generate"'));
+  assert.ok(worker.includes("api.awin.com/publishers/") && worker.includes('"/linkbuilder/generate"'));
   assert.match(worker, /advertiserId: Number\(advertiserId\)/);
   assert.match(worker, /destinationUrl,/);
   assert.match(worker, /Awin Publisher Link Builder API/);
