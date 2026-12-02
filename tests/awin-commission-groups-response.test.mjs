@@ -40,3 +40,12 @@ test("Awin partnerships route follows official pagination and reports incomplete
   assert.match(worker, /pagesFetched >= 11/);
   assert.match(worker, /requestedStatuses\.join\(","\)/);
 });
+
+test("Awin advertiser partnership sync is scheduled, idempotent, and persists by stable advertiser ID", () => {
+  assert.match(worker, /async function syncAwinAdvertiserPartnerships\(env, nowIso\)/);
+  assert.match(worker, /ON CONFLICT\(publisher_id, advertiser_id\) DO UPDATE/);
+  assert.match(worker, /awin_advertiser_partnerships_auto_sync_success/);
+  assert.match(worker, /syncAwinAdvertiserPartnerships\(env, now\)/);
+  assert.match(worker, /\/integrations\/awin\/advertisers\/cache/);
+  assert.match(worker, /truncated/);
+});

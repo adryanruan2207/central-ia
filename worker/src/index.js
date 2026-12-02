@@ -104,6 +104,79 @@ async function record(env, event, details = "") {
 
 
 
+async function syncAwinAdvertiserPartnerships(env, nowIso) {
+  if (!env.AWIN_API_TOKEN || !/^[0-9]+$/.test(String(env.AWIN_PUBLISHER_ID || ""))) {
+    return { skipped: true, reason: "credentials_missing" };
+  }
+  const last = await env.DB.prepare(
+    "SELECT created_at FROM activity_log WHERE event = 'awin_advertiser_partnerships_auto_sync_success' ORDER BY created_at DESC LIMIT 1"
+  ).first();
+  if (last?.created_at && Date.now() - Date.parse(last.created_at) < 6 * 60 * 60 * 1000) {
+    return { skipped: true, reason: "not_due" };
+  }
+  const allowedStatuses = new Set([
+    "ACTIVE", "INVITE_PENDING", "INVITE_REJECTED", "APPLICATION_PENDING",
+    "APPLICATION_REJECTED", "ADVERTISER_SUSPENDED", "PUBLISHER_LEFT"
+  ]);
+  const advertisers = [];
+  let offset = 0;
+  let total = 0;
+  let pagesFetched = 0;
+  while (offset <= 10000 && pagesFetched < 11) {
+    const endpoint = new URL("https://api.awin.com/v1/publishers/" +
+      encodeURIComponent(String(env.AWIN_PUBLISHER_ID)) + "/advertisers");
+    endpoint.searchParams.set("limit", "1000");
+    endpoint.searchParams.set("offset", String(offset));
+    endpoint.searchParams.set("sort", "-partnership.statusUpdatedAt");
+    const response = await fetch(endpoint.toString(), {
+      headers: { "Authorization": "Bearer " + env.AWIN_API_TOKEN, "Accept": "application/json" },
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!response.ok) throw new Error("Awin partnerships API respondeu HTTP " + response.status);
+    const payload = await response.json();
+    if (!payload || !Array.isArray(payload.results) ||
+        !Number.isInteger(Number(payload.total)) || Number(payload.offset) !== offset) {
+      throw new Error("Formato paginado inesperado na API de parcerias Awin.");
+    }
+    total = Number(payload.total);
+    advertisers.push(...payload.results);
+    pagesFetched += 1;
+    offset += payload.results.length;
+    if (!payload.results.length || offset >= total) break;
+  }
+  const truncated = advertisers.length < total;
+  const syncedAt = nowIso || new Date().toISOString();
+  const statements = advertisers.map(item => {
+    const id = String(item?.id ?? "");
+    const name = String(item?.name || "").trim().slice(0, 200);
+    const partnership = item?.partnership && typeof item.partnership === "object" ? item.partnership : {};
+    const rawStatus = String(partnership.status || "").toUpperCase();
+    const status = allowedStatuses.has(rawStatus) ? rawStatus : "UNKNOWN";
+    const logo = typeof item?.logoUrl === "string" && item.logoUrl.startsWith("https://") ? item.logoUrl : null;
+    if (!/^[0-9]+$/.test(id) || !name) return null;
+    return env.DB.prepare(
+      "INSERT INTO awin_advertisers (publisher_id, advertiser_id, advertiser_name, partnership_status, status_updated_at, logo_url, last_synced_at, created_at, updated_at) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+      "ON CONFLICT(publisher_id, advertiser_id) DO UPDATE SET advertiser_name=excluded.advertiser_name, partnership_status=excluded.partnership_status, status_updated_at=excluded.status_updated_at, logo_url=excluded.logo_url, last_synced_at=excluded.last_synced_at, updated_at=excluded.updated_at"
+    ).bind(String(env.AWIN_PUBLISHER_ID), id, name, status,
+      partnership.statusUpdatedAt || null, logo, syncedAt, syncedAt, syncedAt);
+  }).filter(Boolean);
+  for (let i = 0; i < statements.length; i += 100) {
+    await env.DB.batch(statements.slice(i, i + 100));
+  }
+  const summary = {
+    publisher_id: String(env.AWIN_PUBLISHER_ID),
+    synced_count: statements.length,
+    reported_total: total,
+    pages_fetched: pagesFetched,
+    truncated,
+    synced_at: syncedAt
+  };
+  await record(env, "awin_advertiser_partnerships_auto_sync_success", JSON.stringify(summary));
+  return summary;
+}
+
+
 async function syncAwinTransactionSnapshot(env, nowIso) {
   if (!env.AWIN_API_TOKEN || !/^[0-9]+$/.test(String(env.AWIN_PUBLISHER_ID || ""))) return { skipped: true, reason: "credentials_missing" };
   const last = await env.DB.prepare("SELECT created_at FROM activity_log WHERE event = 'awin_auto_sync_success' ORDER BY created_at DESC LIMIT 1").first();
@@ -2275,6 +2348,18 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
     }
   }
 
+  if (url.pathname === "/integrations/awin/advertisers/cache" && request.method === "GET") {
+    const requested = Number(url.searchParams.get("limit") || 500);
+    const limit = Number.isFinite(requested) ? Math.max(1, Math.min(1000, Math.floor(requested))) : 500;
+    const result = await env.DB.prepare(
+      "SELECT advertiser_id, advertiser_name, partnership_status, status_updated_at, logo_url, last_synced_at FROM awin_advertisers WHERE publisher_id = ? ORDER BY advertiser_name ASC LIMIT ?"
+    ).bind(String(env.AWIN_PUBLISHER_ID || ""), limit).all();
+    const latest = await env.DB.prepare(
+      "SELECT created_at, details FROM activity_log WHERE event = 'awin_advertiser_partnerships_auto_sync_success' ORDER BY created_at DESC LIMIT 1"
+    ).first();
+    return json({ count: (result.results || []).length, advertisers: result.results || [], last_sync: latest?.created_at || null });
+  }
+
   if (url.pathname === "/integrations/awin/advertisers" && request.method === "GET") {
     if (!env.AWIN_API_TOKEN || !/^[0-9]+$/.test(String(env.AWIN_PUBLISHER_ID || ""))) {
       return json({ configured: false, connected: false, missing: [
@@ -2873,6 +2958,14 @@ export default {
         await record(env, "publication_queue_monitor_failed", String(error?.message || "Falha ao monitorar a fila de publicações").slice(0, 220));
       }
 
+      if (env.AWIN_API_TOKEN && env.AWIN_PUBLISHER_ID) {
+        try {
+          const partnerships = await syncAwinAdvertiserPartnerships(env, now);
+          if (!partnerships.skipped) await record(env, "awin_advertiser_partnerships_auto_sync_completed", JSON.stringify(partnerships));
+        } catch (error) {
+          await record(env, "awin_advertiser_partnerships_auto_sync_failed", String(error?.message || "Falha ao sincronizar parcerias Awin").slice(0, 240));
+        }
+      }
       if (env.AWIN_API_TOKEN && env.AWIN_PUBLISHER_ID) {
         try {
           const awinSync = await syncAwinTransactionSnapshot(env, now);
