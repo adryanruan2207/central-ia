@@ -17,6 +17,12 @@ function cors(request, response) {
 }
 
 
+async function makeAwinAffiliateProductId(advertiserId, feedProductId) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(advertiserId) + ":" + String(feedProductId)));
+  const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+  return "awin-" + String(advertiserId) + "-" + hex.slice(0, 24);
+}
+
 function getAwinCommissionGroups(payload) {
   if (Array.isArray(payload?.commissionGroups)) return payload.commissionGroups;
   if (Array.isArray(payload?.commissionGroup)) return payload.commissionGroup;
@@ -2727,9 +2733,79 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
         "INSERT INTO awin_feed_products (publisher_id, advertiser_id, feed_locale, product_id, title, description, product_url, affiliate_url, image_url, price, currency, availability, brand, gtin, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(publisher_id, advertiser_id, feed_locale, product_id) DO UPDATE SET title=excluded.title, description=excluded.description, product_url=excluded.product_url, affiliate_url=excluded.affiliate_url, image_url=excluded.image_url, price=excluded.price, currency=excluded.currency, availability=excluded.availability, brand=excluded.brand, gtin=excluded.gtin, synced_at=excluded.synced_at"
       ).bind(String(env.AWIN_PUBLISHER_ID), advertiserId, locale, product.productId, product.title, product.description, product.productUrl, product.affiliateUrl, product.imageUrl, product.price, product.currency, product.availability, product.brand, product.gtin, syncedAt));
       for (let i = 0; i < statements.length; i += 100) await env.DB.batch(statements.slice(i, i + 100));
+
+      const groupResult = await env.DB.prepare(
+        "SELECT group_id, commission_type, percentage, rates_start, rates_end, conditions_json, last_synced_at FROM awin_commission_groups WHERE publisher_id = ? AND advertiser_id = ? AND is_current = 1 ORDER BY group_id"
+      ).bind(String(env.AWIN_PUBLISHER_ID), advertiserId).all();
+      const currentGroups = groupResult.results || [];
+      let singleEligibleGroup = null;
+      if (currentGroups.length === 1) {
+        const candidate = currentGroups[0];
+        let conditions = [];
+        try { conditions = JSON.parse(candidate.conditions_json || "[]"); } catch { conditions = ["unparsed"]; }
+        const startMs = Date.parse(candidate.rates_start || "");
+        const endMs = Date.parse(candidate.rates_end || "");
+        const nowMs = Date.now();
+        const groupSyncedAtMs = Date.parse(candidate.last_synced_at || "");
+        const groupCacheFresh = Number.isFinite(groupSyncedAtMs) && nowMs >= groupSyncedAtMs && nowMs - groupSyncedAtMs <= 24 * 60 * 60 * 1000;
+        const inWindow = (!Number.isFinite(startMs) || startMs <= nowMs) &&
+          (!Number.isFinite(endMs) || endMs >= nowMs);
+        const rate = Number(candidate.percentage);
+        if (candidate.commission_type === "percentage" && Number.isFinite(rate) && rate > 0 && rate <= 100 &&
+            Array.isArray(conditions) && conditions.length === 0 && inWindow && groupCacheFresh) singleEligibleGroup = candidate;
+      }
+
+      const advertiserProgramId = "awin-" + advertiserId;
+      const programNotes = "Parceria ativa confirmada pela API Publisher da Awin. Advertiser ID: " + advertiserId +
+        ". A aprovação se aplica somente a este anunciante e não a toda a rede.";
+      await env.DB.prepare(
+        "INSERT INTO affiliate_programs (id, name, region, category, signup_url, notes, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'approved', ?, ?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, notes=excluded.notes, status='approved', updated_at=excluded.updated_at"
+      ).bind(advertiserProgramId, "Awin — " + partnership.advertiser_name, "Conforme anunciante", "Programa de afiliados Awin",
+        "https://ui.awin.com/", programNotes, syncedAt, syncedAt).run();
+
+      const affiliateProductStatements = [];
+      const researchLogStatements = [];
+      const commissionLogStatements = [];
+      const commissionSourceUrl = "https://api.awin.com/publishers/" + encodeURIComponent(String(env.AWIN_PUBLISHER_ID)) +
+        "/commissiongroups?advertiserId=" + encodeURIComponent(advertiserId);
+      for (const product of products) {
+        const affiliateProductId = await makeAwinAffiliateProductId(advertiserId, product.productId);
+        const rate = singleEligibleGroup ? Number(singleEligibleGroup.percentage) : null;
+        const notes = [
+          "Fonte: feed oficial de produtos Awin.",
+          product.brand ? "Marca: " + product.brand + "." : "",
+          product.description ? "Descrição de catálogo: " + product.description : "",
+          product.price !== null ? "Preço informado no feed: " + product.price + " " + (product.currency || "") + " (revalidar antes de qualquer publicação)." : "",
+          product.availability ? "Disponibilidade informada no feed: " + product.availability + " (revalidar antes de publicar)." : "",
+          "Uso de imagem e conteúdo sujeito aos termos do anunciante."
+        ].filter(Boolean).join(" ").slice(0, 5000);
+        affiliateProductStatements.push(env.DB.prepare(
+          "INSERT INTO affiliate_products (id, name, marketplace, product_url, commission_rate, notes, status, created_at, updated_at, affiliate_url, affiliate_program_id, commission_source_url, awin_advertiser_id, awin_feed_product_id, source_image_url, source_price, source_currency, source_availability, source_brand, source_gtin) " +
+          "VALUES (?, ?, 'Awin', ?, ?, ?, 'research', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+          "ON CONFLICT(id) DO UPDATE SET name=excluded.name, marketplace=excluded.marketplace, product_url=excluded.product_url, affiliate_url=excluded.affiliate_url, affiliate_program_id=excluded.affiliate_program_id, commission_rate=excluded.commission_rate, commission_source_url=excluded.commission_source_url, notes=excluded.notes, awin_advertiser_id=excluded.awin_advertiser_id, awin_feed_product_id=excluded.awin_feed_product_id, source_image_url=excluded.source_image_url, source_price=excluded.source_price, source_currency=excluded.source_currency, source_availability=excluded.source_availability, source_brand=excluded.source_brand, source_gtin=excluded.source_gtin, updated_at=excluded.updated_at"
+        ).bind(affiliateProductId, product.title, product.productUrl, rate, notes, syncedAt, syncedAt,
+          product.affiliateUrl, advertiserProgramId, singleEligibleGroup ? commissionSourceUrl : null,
+          advertiserId, product.productId, product.imageUrl, product.price, product.currency, product.availability,
+          product.brand, product.gtin));
+        researchLogStatements.push(env.DB.prepare(
+          "INSERT INTO activity_log (event, details, created_at) VALUES ('affiliate_product_researched', ?, ?)"
+        ).bind(JSON.stringify({ product_id: affiliateProductId, source: "Awin Publisher Product Feed", advertiser_id: advertiserId,
+          feed_product_id: product.productId, feed_locale: locale, researched_at: syncedAt }), syncedAt));
+        if (singleEligibleGroup) commissionLogStatements.push(env.DB.prepare(
+          "INSERT INTO activity_log (event, details, created_at) VALUES ('awin_product_commission_verified', ?, ?)"
+        ).bind(JSON.stringify({ product_id: affiliateProductId, advertiser_id: advertiserId,
+          commission_group_id: String(singleEligibleGroup.group_id), commission_rate: rate,
+          commission_type: "percentage", currency: null, publisher_id: String(env.AWIN_PUBLISHER_ID),
+          source: "Awin Publisher API commission groups cache", verified_at: syncedAt }), syncedAt));
+      }
+      for (let i = 0; i < affiliateProductStatements.length; i += 100) {
+        await env.DB.batch(affiliateProductStatements.slice(i, i + 100));
+        await env.DB.batch(researchLogStatements.slice(i, i + 100));
+        if (commissionLogStatements.length) await env.DB.batch(commissionLogStatements.slice(i, i + 100));
+      }
       const truncated = parsedLines.length > products.length || products.length >= 1000;
       await record(env, "awin_product_feed_sync_success", JSON.stringify({ advertiser_id: advertiserId, advertiser_name: partnership.advertiser_name, locale, products_saved: products.length, truncated, synced_at: syncedAt }));
-      return json({ synced: true, advertiser_id: advertiserId, advertiser_name: partnership.advertiser_name, locale, products_saved: products.length, truncated, synced_at: syncedAt, notice: "Produtos, preços, disponibilidade e deep links vieram do feed oficial Awin. Comissão não é fornecida por este feed e precisa ser verificada separadamente." });
+      return json({ synced: true, advertiser_id: advertiserId, advertiser_name: partnership.advertiser_name, locale, products_saved: products.length, affiliate_products_imported: affiliateProductStatements.length, commission_group_applied: singleEligibleGroup ? String(singleEligibleGroup.group_id) : null, commission_ambiguous: !singleEligibleGroup, truncated, synced_at: syncedAt, notice: singleEligibleGroup ? "Produtos importados. Comissão aplicada somente porque existe um único grupo percentual atual e sem condições adicionais na resposta oficial Awin." : "Produtos importados sem comissão aplicada: há zero ou múltiplos grupos elegíveis. A CENTRAL IA não escolhe uma taxa ambígua." });
     } catch (error) {
       await record(env, "awin_product_feed_sync_failed", JSON.stringify({ advertiser_id: advertiserId, locale, reason: String(error?.message || "unknown").slice(0, 180) }));
       return json({ error: "Falha ao processar o feed de produtos Awin." }, 502);
@@ -2742,7 +2818,7 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
     const locale = url.searchParams.get("locale") || "pt_BR";
     const limit = Math.min(500, Math.max(1, Number(url.searchParams.get("limit") || 100)));
     if (!/^\\d+$/.test(advertiserId) || !/^[a-z]{2}_[A-Z]{2}$/.test(locale)) return json({ error: "Informe advertiser_id e locale válidos." }, 400);
-    const result = await env.DB.prepare("SELECT advertiser_id, feed_locale, product_id, title, description, product_url, affiliate_url, image_url, price, currency, availability, brand, gtin, synced_at FROM awin_feed_products WHERE publisher_id = ? AND advertiser_id = ? AND feed_locale = ? ORDER BY title LIMIT ?").bind(String(env.AWIN_PUBLISHER_ID), advertiserId, locale, limit).all();
+    const result = await env.DB.prepare("SELECT f.advertiser_id, f.feed_locale, f.product_id, f.title, f.description, f.product_url, f.affiliate_url, f.image_url, f.price, f.currency, f.availability, f.brand, f.gtin, f.synced_at, p.id AS affiliate_product_id, p.commission_rate, p.commission_source_url FROM awin_feed_products f LEFT JOIN affiliate_products p ON p.awin_advertiser_id = f.advertiser_id AND p.awin_feed_product_id = f.product_id WHERE f.publisher_id = ? AND f.advertiser_id = ? AND f.feed_locale = ? ORDER BY f.title LIMIT ?").bind(String(env.AWIN_PUBLISHER_ID), advertiserId, locale, limit).all();
     return json({ count: (result.results || []).length, products: result.results || [] });
   }
 
