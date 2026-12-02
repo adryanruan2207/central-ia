@@ -6,6 +6,7 @@ on:
     paths:
       - "worker/migrations/0018_awin_advertisers.sql"
       - "worker/migrations/0019_awin_feed_products.sql"
+      - "worker/migrations/0020_awin_commission_groups.sql"
       - ".github/workflows/apply-awin-advertisers-schema.yml"
 
 permissions:
@@ -35,3 +36,4 @@ jobs:
         run: |
           wrangler d1 execute central-ia-db --remote --file=migrations/0018_awin_advertisers.sql
           wrangler d1 execute central-ia-db --remote --file=migrations/0019_awin_feed_products.sql
+          wrangler d1 execute central-ia-db --remote --file=migrations/0020_awin_commission_groups.sql
