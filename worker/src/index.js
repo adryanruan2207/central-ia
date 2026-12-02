@@ -462,6 +462,20 @@ async function syncAwinTransactionSnapshot(env, nowIso) {
 }
 
 async function runMinuteHealthAudit(env, checkedAt) {
+ // O cron dispara a cada cinco minutos, mas a auditoria completa não precisa
+ // repetir todas as leituras em cada invocação. Dez minutos mantém a auditoria
+ // dentro da janela pública de frescor de quinze minutos e reduz leituras D1.
+ const auditIntervalMs = 10 * 60 * 1000;
+ try {
+  const lastAudit = await env.DB.prepare("SELECT checked_at FROM system_health_checks ORDER BY checked_at DESC LIMIT 1").first();
+  const lastAuditAt = Date.parse(lastAudit?.checked_at || "");
+  if (Number.isFinite(lastAuditAt) && Date.parse(checkedAt) - lastAuditAt >= 0 &&
+      Date.parse(checkedAt) - lastAuditAt < auditIntervalMs) {
+   return {skipped:true,reason:"health_audit_recent",last_checked_at:lastAudit.checked_at};
+  }
+ } catch (error) {
+  return {skipped:true,reason:"health_audit_cooldown_check_failed",error:String(error?.message || error).slice(0,160)};
+ }
  const checks = [
   ["database", () => env.DB.prepare("SELECT 1 AS ok").first()],
   ["tasks_table", () => env.DB.prepare("SELECT 1 FROM tasks LIMIT 1").first()],

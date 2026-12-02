@@ -53,3 +53,14 @@ test("lista de produtos informa indisponibilidade por limite D1 sem mascarar a c
   assert.match(route, /quotaExceeded/);
   assert.match(route, /503/);
 });
+
+
+test("auditoria de saúde respeita intervalo de dez minutos apesar do cron de cinco minutos", () => {
+  const start = worker.indexOf("async function runMinuteHealthAudit");
+  const end = worker.indexOf("\nasync function ", start + 20);
+  const audit = worker.slice(start, end);
+  assert.match(audit, /const auditIntervalMs = 10 \* 60 \* 1000/);
+  assert.match(audit, /SELECT checked_at FROM system_health_checks ORDER BY checked_at DESC LIMIT 1/);
+  assert.match(audit, /reason:"health_audit_recent"/);
+  assert.match(audit, /Date\.parse\(checkedAt\) - lastAuditAt < auditIntervalMs/);
+});
