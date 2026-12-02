@@ -3561,21 +3561,12 @@ export default {
         (!Number.isFinite(lastProgramResearchMs) || Date.now() - lastProgramResearchMs >= programResearchIntervalMs) &&
         (!Number.isFinite(lastProgramFailureMs) || lastProgramResearchMs > lastProgramFailureMs || Date.now() - lastProgramFailureMs >= programResearchRetryMs);
       if (programResearchDue && env.TAVILY_API_KEY) {
+        // Etapa inicial: priorizar redes com operação/cadastro voltados ao Brasil.
+        // Redes globais ficam no catálogo e serão ativadas quando o fluxo brasileiro estiver pronto para vender; não é necessário esperar a primeira venda.
         const programs = [
-          { id: "awin", name: "Awin", domains: ["awin.com"] },
-          { id: "cj-affiliate", name: "CJ Affiliate", domains: ["cj.com"] },
-          { id: "impact", name: "impact.com", domains: ["impact.com"] },
-          { id: "rakuten", name: "Rakuten Advertising", domains: ["rakutenadvertising.com"] },
-          { id: "partnerstack", name: "PartnerStack", domains: ["partnerstack.com"] },
-          { id: "ebay-partner", name: "eBay Partner Network", domains: ["ebay.com"] },
-          { id: "aliexpress-portals", name: "AliExpress Portals", domains: ["aliexpress.com"] },
-          { id: "hotmart", name: "Hotmart", domains: ["hotmart.com"] },
+          { id: "awin", name: "Awin (anunciantes do Brasil)", domains: ["awin.com"] },
           { id: "amazon-associates", name: "Amazon Associados Brasil", domains: ["associados.amazon.com.br", "affiliate-program.amazon.com.br"] },
-          { id: "clickbank", name: "ClickBank", domains: ["clickbank.com"] },
-          { id: "digistore24", name: "Digistore24", domains: ["digistore24.com"] },
-          { id: "awin-tradedoubler", name: "Tradedoubler", domains: ["tradedoubler.com"] },
-          { id: "webgains", name: "Webgains", domains: ["webgains.com"] },
-          { id: "partnerize", name: "Partnerize", domains: ["partnerize.com"] }
+          { id: "hotmart", name: "Hotmart Brasil", domains: ["hotmart.com"] }
         ];
         // Três programas por ciclo de seis horas reduzem a volta completa do catálogo
         // de 84 para 30 horas, mantendo a rotação determinística e o orçamento previsível.
@@ -3588,7 +3579,7 @@ export default {
         for (const program of selectedPrograms) {
           try {
             const research = await searchWebWithTavily(
-              "Documentação oficial de " + program.name + " para afiliados: tabela de comissões, categorias, atribuição, cookies, requisitos de aprovação, restrições de divulgação e termos vigentes. Pesquise apenas páginas do próprio programa e priorize páginas de ajuda e termos oficiais. Não infira percentuais a partir de resultados secundários.",
+              "Documentação oficial de " + program.name + " para publishers e anunciantes do Brasil: condições de cadastro para publisher brasileiro, programas de anunciantes disponíveis no Brasil, tabela de comissões, atribuição, cookies, requisitos de aprovação, restrições de divulgação e termos vigentes. Priorize páginas oficiais em português ou páginas oficiais que confirmem a elegibilidade brasileira. Não infira percentuais a partir de resultados secundários.",
               env
             );
             const officialSources = research.results.filter(item => {
