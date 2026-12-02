@@ -3561,8 +3561,8 @@ export default {
         (!Number.isFinite(lastProgramResearchMs) || Date.now() - lastProgramResearchMs >= programResearchIntervalMs) &&
         (!Number.isFinite(lastProgramFailureMs) || lastProgramResearchMs > lastProgramFailureMs || Date.now() - lastProgramFailureMs >= programResearchRetryMs);
       if (programResearchDue && env.TAVILY_API_KEY) {
-        // Etapa inicial: pesquisar apenas redes com operação/cadastro voltados ao Brasil.
-        // As demais redes permanecem no catálogo, mas só entram no ciclo após as primeiras vendas brasileiras.
+        // Etapa inicial: priorizar redes com operação/cadastro voltados ao Brasil.
+        // Redes globais ficam no catálogo e serão ativadas quando o fluxo brasileiro estiver pronto para vender; não é necessário esperar a primeira venda.
         const programs = [
           { id: "awin", name: "Awin (anunciantes do Brasil)", domains: ["awin.com"] },
           { id: "amazon-associates", name: "Amazon Associados Brasil", domains: ["associados.amazon.com.br", "affiliate-program.amazon.com.br"] },
