@@ -381,7 +381,7 @@ test("cron gera até nove rascunhos afiliados por dia sem publicar externamente"
   assert.match(section, /affiliate_opportunity_selected/);
   assert.match(section, /INSERT INTO publication_queue/);
   assert.ok(section.includes("SELECT ?, ?, ?, ?, ?, NULL, 'draft', ?, ?"));
-  assert.ok(section.includes("SELECT COUNT(*) FROM publication_queue WHERE title LIKE ?"));
+  assert.ok(section.includes("SELECT COUNT(*) FROM (SELECT id FROM publication_queue WHERE title LIKE ? LIMIT 9)"));
   assert.ok(section.includes("NOT EXISTS (SELECT 1 FROM publication_queue WHERE title = ?)"));
   assert.ok(section.includes("insertedDraft?.meta?.changes"));
   assert.ok(section.includes("autonomous_affiliate_draft_skipped"));
