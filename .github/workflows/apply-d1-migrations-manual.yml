@@ -1,12 +1,7 @@
-name: Aplicar migrações D1 (manual)
+name: Aplicar migrações D1 (manual — execução sob demanda)
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "worker/migrations/**"
-      - ".github/workflows/apply-d1-migrations-manual.yml"
+  # Execução automática por push desativada: o esquema Awin é aplicado pelo workflow dedicado e idempotente.
   workflow_dispatch:
     inputs:
       confirm:

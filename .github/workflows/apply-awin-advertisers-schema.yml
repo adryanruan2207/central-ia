@@ -39,5 +39,9 @@ jobs:
           wrangler d1 execute central-ia-db --remote --file=migrations/0018_awin_advertisers.sql
           wrangler d1 execute central-ia-db --remote --file=migrations/0019_awin_feed_products.sql
           wrangler d1 execute central-ia-db --remote --file=migrations/0020_awin_commission_groups.sql
-          wrangler d1 execute central-ia-db --remote --file=migrations/0021_awin_affiliate_product_mapping.sql
+          if wrangler d1 execute central-ia-db --remote --command="SELECT awin_advertiser_id FROM affiliate_products LIMIT 1" --json >/tmp/awin-mapping-check.json 2>&1; then
+            echo "Migration 0021 já aplicada; pulando novamente os ALTER TABLE."
+          else
+            wrangler d1 execute central-ia-db --remote --file=migrations/0021_awin_affiliate_product_mapping.sql
+          fi
           wrangler d1 execute central-ia-db --remote --file=migrations/0022_awin_feed_sync_state.sql
