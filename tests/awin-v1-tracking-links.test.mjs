@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 const worker = await readFile(new URL("../worker/src/index.js", import.meta.url), "utf8");
 
 test("Awin publisher tracking links use the documented Publisher Link Builder endpoint", () => {
-  assert.ok(worker.includes('"/publishers/"'));
+  assert.ok(worker.includes("api.awin.com/publishers/"));
   assert.ok(worker.includes('"/linkbuilder/generate"'));
   assert.match(worker, /advertiserId: Number\(advertiserId\)/);
   assert.match(worker, /destinationUrl,/);
