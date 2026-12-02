@@ -2636,12 +2636,12 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
         const productUrl = typeof basic.link === "string" ? basic.link.trim() : "";
         const affiliateUrl = typeof basic.aw_deep_link === "string" ? basic.aw_deep_link.trim() : "";
         const imageUrl = typeof basic.image_link === "string" ? basic.image_link.trim() : "";
-        if (!productId || !title || !/^https:\\/\\//i.test(productUrl) || !/^https:\\/\\//i.test(affiliateUrl)) continue;
+        if (!productId || !title || !productUrl.startsWith("https://") || !affiliateUrl.startsWith("https://")) continue;
         let price = null, currency = null;
-        const priceMatch = String(priceInfo.price || "").trim().match(/^([0-9]+(?:[.,][0-9]+)?)\\s+([A-Z]{3})$/);
-        if (priceMatch) { price = Number(priceMatch[1].replace(",", ".")); currency = priceMatch[2]; }
-        products.push({ productId, title, description: String(basic.description || "").slice(0, 5000), productUrl, affiliateUrl,
-          imageUrl: /^https:\\/\\//i.test(imageUrl) ? imageUrl : null, price: Number.isFinite(price) ? price : null, currency,
+        const priceParts = String(priceInfo.price || "").trim().split(" ").filter(Boolean);
+        const parsedPrice = Number(String(priceParts[0] || "").replace(",", "."));
+        if (priceParts.length === 2 && /^[A-Z]{3}$/.test(priceParts[1]) && Number.isFinite(parsedPrice)) { price = parsedPrice; currency = priceParts[1]; }
+          imageUrl: imageUrl.startsWith("https://") ? imageUrl : null, price: Number.isFinite(price) ? price : null, currency,
           availability: String(priceInfo.availability || "").slice(0, 40) || null,
           brand: String(identifiers.brand || "").slice(0, 100) || null, gtin: String(identifiers.gtin || "").slice(0, 32) || null });
         if (products.length >= 1000) break;
