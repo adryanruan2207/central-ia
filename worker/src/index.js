@@ -2735,7 +2735,7 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
       for (let i = 0; i < statements.length; i += 100) await env.DB.batch(statements.slice(i, i + 100));
 
       const groupResult = await env.DB.prepare(
-        "SELECT group_id, commission_type, percentage, rates_start, rates_end, conditions_json FROM awin_commission_groups WHERE publisher_id = ? AND advertiser_id = ? AND is_current = 1 ORDER BY group_id"
+        "SELECT group_id, commission_type, percentage, rates_start, rates_end, conditions_json, last_synced_at FROM awin_commission_groups WHERE publisher_id = ? AND advertiser_id = ? AND is_current = 1 ORDER BY group_id"
       ).bind(String(env.AWIN_PUBLISHER_ID), advertiserId).all();
       const currentGroups = groupResult.results || [];
       let singleEligibleGroup = null;
@@ -2745,11 +2745,14 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
         try { conditions = JSON.parse(candidate.conditions_json || "[]"); } catch { conditions = ["unparsed"]; }
         const startMs = Date.parse(candidate.rates_start || "");
         const endMs = Date.parse(candidate.rates_end || "");
-        const inWindow = (!Number.isFinite(startMs) || startMs <= Date.now()) &&
-          (!Number.isFinite(endMs) || endMs >= Date.now());
+        const nowMs = Date.now();
+        const groupSyncedAtMs = Date.parse(candidate.last_synced_at || "");
+        const groupCacheFresh = Number.isFinite(groupSyncedAtMs) && nowMs >= groupSyncedAtMs && nowMs - groupSyncedAtMs <= 24 * 60 * 60 * 1000;
+        const inWindow = (!Number.isFinite(startMs) || startMs <= nowMs) &&
+          (!Number.isFinite(endMs) || endMs >= nowMs);
         const rate = Number(candidate.percentage);
         if (candidate.commission_type === "percentage" && Number.isFinite(rate) && rate > 0 && rate <= 100 &&
-            Array.isArray(conditions) && conditions.length === 0 && inWindow) singleEligibleGroup = candidate;
+            Array.isArray(conditions) && conditions.length === 0 && inWindow && groupCacheFresh) singleEligibleGroup = candidate;
       }
 
       const advertiserProgramId = "awin-" + advertiserId;
