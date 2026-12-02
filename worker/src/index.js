@@ -2079,6 +2079,26 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
     return await handleInstagramOAuthRoute(request, env, url, bearer);
   }
 
+  if (url.pathname === "/markets" && request.method === "GET") {
+    const result = await env.DB.prepare(
+      "SELECT country_code, country_name, locale, language_code, currency_code, timezone, research_enabled, publishing_enabled FROM market_regions ORDER BY country_name ASC"
+    ).all();
+    const markets = (result.results || []).map(item => ({
+      ...item,
+      research_enabled: Number(item.research_enabled) === 1,
+      publishing_enabled: Number(item.publishing_enabled) === 1
+    }));
+    return json({
+      markets,
+      summary: {
+        total: markets.length,
+        research_enabled: markets.filter(item => item.research_enabled).length,
+        publishing_enabled: markets.filter(item => item.publishing_enabled).length
+      },
+      policy: "A pesquisa pode ser habilitada por mercado. Publicação permanece desabilitada até que canal, conta, direitos, regras locais e autorização sejam verificados."
+    });
+  }
+
   if (url.pathname === "/commerce/accounts" && request.method === "GET") {
     const result = await env.DB.prepare(
       "SELECT id, platform_id, platform_name, business_model, region, account_label, connection_status, approval_status, capabilities_json, notes, created_at, updated_at FROM commerce_accounts ORDER BY business_model, platform_name, region LIMIT 300"
@@ -3385,7 +3405,7 @@ export default {
             (!Number.isFinite(lastAdvertiserFailureMs) || lastAdvertiserRunMs > lastAdvertiserFailureMs || Date.now() - lastAdvertiserFailureMs >= 60 * 60 * 1000);
           if (advertiserDue) {
             const research = await searchWebWithTavily(
-              "Brasil marcas e empresas de varejo, casa, cozinha, organização, tecnologia de consumo, beleza e produtos para o dia a dia com páginas públicas oficiais de parceria com criadores, influenciadores, mídia, publicidade, patrocínio ou marketing de afiliados. Priorize páginas oficiais da própria marca ou empresa e páginas que expliquem como propor uma parceria. Retorne fontes com URL e evidência textual. Não invente contatos, e-mails, orçamento, comissão ou aprovação.",
+              "GLOBAL MARKET RESEARCH: discover brands and retailers in Brazil, United States, United Kingdom, Canada, Australia, Mexico, Spain, Germany, France, Italy, Netherlands and other relevant markets across home, kitchen, organization, consumer technology, beauty and everyday products. Search official public pages for creator partnerships, influencer programs, media, advertising, sponsorship and affiliate marketing. Use local-language search terms and prefer each brand's own official partnership or affiliate pages. Return the source URL, explicit country/market evidence, page language and concise supporting evidence. Do not infer a country solely from a domain suffix, and never invent contacts, emails, budgets, commission rates, approval or partnership acceptance. Treat each market independently; do not assume a program is available worldwide.",
               env
             );
             const opportunityPattern = /parceri\w*|influenciador\w*|influencer\w*|creator\w*|criador\w*|patroc[ií]n\w*|publicidad\w*|anuncie|anunciar|marketing de influ\w*|brand ambassador|embaixador\w*/i;
