@@ -2275,6 +2275,85 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
     }
   }
 
+  if (url.pathname === "/integrations/awin/advertisers" && request.method === "GET") {
+    if (!env.AWIN_API_TOKEN || !/^[0-9]+$/.test(String(env.AWIN_PUBLISHER_ID || ""))) {
+      return json({ configured: false, connected: false, missing: [
+        !env.AWIN_API_TOKEN ? "AWIN_API_TOKEN" : null,
+        !env.AWIN_PUBLISHER_ID ? "AWIN_PUBLISHER_ID" : null
+      ].filter(Boolean) }, 503);
+    }
+    const allowedStatuses = new Set([
+      "ACTIVE", "INVITE_PENDING", "INVITE_REJECTED", "APPLICATION_PENDING",
+      "APPLICATION_REJECTED", "ADVERTISER_SUSPENDED", "PUBLISHER_LEFT"
+    ]);
+    const requestedStatus = String(url.searchParams.get("partnershipStatus") || "").trim().toUpperCase();
+    if (requestedStatus && !allowedStatuses.has(requestedStatus)) {
+      return json({ error: "partnershipStatus não reconhecido pela API Awin." }, 400);
+    }
+    try {
+      const endpoint = new URL("https://api.awin.com/v1/publishers/" +
+        encodeURIComponent(String(env.AWIN_PUBLISHER_ID)) + "/advertisers");
+      if (requestedStatus) endpoint.searchParams.set("partnershipStatus", requestedStatus);
+      const response = await fetch(endpoint.toString(), {
+        headers: {
+          "Authorization": "Bearer " + env.AWIN_API_TOKEN,
+          "Accept": "application/json"
+        },
+        signal: AbortSignal.timeout(15000)
+      });
+      if (!response.ok) {
+        return json({
+          configured: true, connected: false,
+          upstream_status: response.status,
+          error: response.status === 401 ? "Token Awin inválido ou expirado." :
+            response.status === 403 ? "Token sem permissão Viewer ou superior para consultar parcerias." :
+            "A Awin não conseguiu listar as parcerias desta conta."
+        }, 502);
+      }
+      const payload = await response.json();
+      if (!payload || !Array.isArray(payload.results)) {
+        return json({
+          configured: true, connected: true, synced: false,
+          error: "A resposta da API de parcerias Awin veio em formato inesperado; nenhum status foi alterado."
+        }, 502);
+      }
+      const advertisers = payload.results.map(item => {
+        const partnership = item && typeof item.partnership === "object" ? item.partnership : {};
+        const status = String(partnership.status || "").toUpperCase();
+        return {
+          advertiser_id: String(item.id ?? ""),
+          advertiser_name: String(item.name || ""),
+          partnership_status: allowedStatuses.has(status) ? status : "UNKNOWN",
+          status_updated_at: partnership.statusUpdatedAt || null,
+          logo_url: typeof item.logoUrl === "string" && item.logoUrl.startsWith("https://") ? item.logoUrl : null
+        };
+      }).filter(item => /^[0-9]+$/.test(item.advertiser_id) && item.advertiser_name);
+      const counts = {};
+      for (const item of advertisers) counts[item.partnership_status] = (counts[item.partnership_status] || 0) + 1;
+      const checkedAt = new Date().toISOString();
+      await record(env, "awin_advertiser_partnerships_synced", JSON.stringify({
+        publisher_id: String(env.AWIN_PUBLISHER_ID),
+        total: advertisers.length, counts, requested_status: requestedStatus || null,
+        checked_at: checkedAt
+      }));
+      return json({
+        configured: true, connected: true, synced: true,
+        source: "Awin Publisher Partnerships API",
+        publisher_id: String(env.AWIN_PUBLISHER_ID),
+        checked_at: checkedAt,
+        count: advertisers.length,
+        counts,
+        advertisers,
+        notice: "Status consultados diretamente da Awin. Esta consulta não envia candidaturas, não aceita convites e não altera aprovações."
+      });
+    } catch {
+      return json({
+        configured: true, connected: false,
+        error: "Falha de comunicação ao consultar as parcerias Awin."
+      }, 502);
+    }
+  }
+
   if (url.pathname === "/integrations/awin/verify-product-commission" && request.method === "POST") {
     if (!env.AWIN_API_TOKEN || !/^\d+$/.test(String(env.AWIN_PUBLISHER_ID || ""))) return json({ error: "Conexão Awin ainda não configurada." }, 503);
     let body;
