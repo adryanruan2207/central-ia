@@ -2641,6 +2641,7 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
         const priceParts = String(priceInfo.price || "").trim().split(" ").filter(Boolean);
         const parsedPrice = Number(String(priceParts[0] || "").replace(",", "."));
         if (priceParts.length === 2 && /^[A-Z]{3}$/.test(priceParts[1]) && Number.isFinite(parsedPrice)) { price = parsedPrice; currency = priceParts[1]; }
+        products.push({ productId, title, description: String(basic.description || "").slice(0, 5000), productUrl, affiliateUrl,
           imageUrl: imageUrl.startsWith("https://") ? imageUrl : null, price: Number.isFinite(price) ? price : null, currency,
           availability: String(priceInfo.availability || "").slice(0, 40) || null,
           brand: String(identifiers.brand || "").slice(0, 100) || null, gtin: String(identifiers.gtin || "").slice(0, 32) || null });
