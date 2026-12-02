@@ -23,3 +23,10 @@ test("Awin feed cache is idempotent and stores product attribution fields", () =
   assert.ok(migration.includes("image_url TEXT"));
   assert.ok(worker.includes("ON CONFLICT(publisher_id, advertiser_id, feed_locale, product_id) DO UPDATE"));
 });
+
+test("Awin feed research snapshots preserve only real BRL prices for Brazilian ranking", () => {
+  assert.match(worker, /observed_price:\s*product\.price !== null && product\.currency === "BRL" \? product\.price : null/);
+  assert.match(worker, /observed_currency:\s*product\.currency/);
+  assert.match(worker, /LOWER\(p\.marketplace\) <> 'awin' OR p\.source_currency = 'BRL'/);
+  assert.match(worker, /Produto Awin sem preço confirmado em reais \(BRL\) no feed brasileiro/);
+});
