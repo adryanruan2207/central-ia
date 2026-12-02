@@ -30,3 +30,24 @@ test("health diagnostics verify every column required by the affiliate products 
   assert.match(worker, /missing_product_columns/);
   assert.match(worker, /SELECT id, name, marketplace, product_url, affiliate_url, affiliate_program_id, commission_rate, notes, status, created_at, updated_at FROM affiliate_products LIMIT 1/);
 });
+
+test("auditoria e monitores usam consultas limitadas em vez de COUNT(*) integral", () => {
+  const auditStart = worker.indexOf("async function runMinuteHealthAudit");
+  const auditEnd = worker.indexOf("\nasync function ", auditStart + 20);
+  const audit = worker.slice(auditStart, auditEnd);
+  assert.doesNotMatch(audit, /COUNT\(\*\)/i);
+  assert.match(audit, /SELECT id FROM tasks WHERE status = 'processing'.*LIMIT 1/);
+  assert.match(audit, /SELECT id FROM tasks WHERE status = 'queued'.*LIMIT 1/);
+  assert.match(worker, /SELECT id FROM publication_queue WHERE status = 'queued'.*LIMIT 1/);
+  assert.match(worker, /SELECT id FROM tasks WHERE status IN \('queued', 'processing'\) LIMIT 1/);
+  assert.match(worker, /SELECT id FROM publication_queue WHERE title LIKE \? LIMIT 9/);
+});
+
+test("lista de produtos informa indisponibilidade por limite D1 sem mascarar a causa", () => {
+  const start = worker.indexOf('if (url.pathname === "/affiliates/products" && request.method === "GET")');
+  const end = worker.indexOf('if (url.pathname === "/affiliates/products" && request.method === "POST")', start);
+  const route = worker.slice(start, end);
+  assert.match(route, /D1_DAILY_READ_LIMIT/);
+  assert.match(route, /quotaExceeded/);
+  assert.match(route, /503/);
+});
