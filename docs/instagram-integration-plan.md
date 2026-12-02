@@ -14,7 +14,7 @@ Documentação oficial consultada:
 
 Para a primeira entrega, solicitar somente:
 - `instagram_business_basic` — identificar a conta profissional autorizada.
-- `instagram_business_content_publish` — permitir publicação de conteúdo após autorização explícita.
+- `instagram_business_content_publishing` — permitir publicação de conteúdo após autorização explícita.
 
 Não solicitar permissões de mensagens, comentários, insights, anúncios ou marcação de produtos nesta primeira versão. Elas só serão adicionadas se houver um caso de uso aprovado.
 
