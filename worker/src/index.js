@@ -493,7 +493,7 @@ async function runMinuteHealthAudit(env, checkedAt) {
    env.DB.prepare("SELECT id FROM tasks WHERE status = 'failed' LIMIT 1").first()
   ]);
   taskFlow = {stale_processing:Boolean(stale),queued_over_24h:Boolean(queued),failed:Boolean(failed)};
-  results.push({name:"task_flow",ok:taskFlow.stale_processing===0 && taskFlow.queued_over_24h===0, ...((taskFlow.stale_processing||taskFlow.queued_over_24h)?{error:"Existem tarefas paradas que precisam de recuperação ou revisão."}:{})});
+  results.push({name:"task_flow",ok:!taskFlow.stale_processing && !taskFlow.queued_over_24h, ...((taskFlow.stale_processing||taskFlow.queued_over_24h)?{error:"Existem tarefas paradas que precisam de recuperação ou revisão."}:{})});
  } catch(error) {
   results.push({name:"task_flow",ok:false,error:String(error?.message||error).slice(0,180)});
  }
@@ -3799,7 +3799,7 @@ export default {
               const createdAt = new Date().toISOString();
               const content = (kit + "\n\nPUBLICIDADE / LINK COMISSIONADO: este conteúdo pode gerar comissão.\nLink afiliado cadastrado: " + product.affiliate_url).slice(0, 10000);
               const insertedDraft = await env.DB.prepare(
-                "INSERT INTO publication_queue(id, channel, title, content, affiliate_url, scheduled_at, status, created_at, updated_at) SELECT ?, ?, ?, ?, ?, NULL, 'draft', ?, ? WHERE (SELECT COUNT(*) FROM publication_queue WHERE title LIKE ?) < 9 AND NOT EXISTS (SELECT 1 FROM publication_queue WHERE title = ?)"
+                "INSERT INTO publication_queue(id, channel, title, content, affiliate_url, scheduled_at, status, created_at, updated_at) SELECT ?, ?, ?, ?, ?, NULL, 'draft', ?, ? WHERE (SELECT COUNT(*) FROM (SELECT id FROM publication_queue WHERE title LIKE ? LIMIT 9)) < 9 AND NOT EXISTS (SELECT 1 FROM publication_queue WHERE title = ?)"
               ).bind(publicationId, platform.channel, publicationTitle, content, product.affiliate_url, createdAt, createdAt, campaignPrefix + "%", publicationTitle).run();
               if (Number(insertedDraft?.meta?.changes || 0) === 1) {
                 await record(env, "autonomous_affiliate_draft_created", JSON.stringify({
