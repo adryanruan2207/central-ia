@@ -731,6 +731,7 @@ body.show-chat .intro{display:flex!important}
 <p id="video-script-status" role="status" aria-live="polite"></p>
 <pre id="video-script-result" style="white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.55;background:#202020;border:1px solid #454545;border-radius:10px;padding:13px;display:none"></pre>
 <button id="video-script-copy" type="button" class="secondary" style="display:none">Copiar roteiro</button>
+<button id="video-script-to-maker" type="button" class="secondary" style="display:none">Preparar este roteiro no criador visual</button>
 <div class="notice">A IA não inventa depoimentos, avaliações, vendas, descontos ou escassez. Confirme as características do produto e identifique claramente links de afiliado e publicidade.</div>
 </div></div>
 <div class="resource-section" id="video-maker"><h3>📽️ Criador automático de vídeo</h3><div class="card">
@@ -1591,11 +1592,25 @@ videoScriptForm?.addEventListener('submit',async event=>{
  try{
   const response=await fetch('https://central-ia-worker.adryanruan2207.workers.dev/marketing/video-script',{method:'POST',headers:{'Authorization':'Bearer '+sessionToken,'Content-Type':'application/json'},body:JSON.stringify(payload)});
   const data=await response.json().catch(()=>({}));if(!response.ok)throw Error(data.error||'Não foi possível criar o roteiro.');
-  videoScriptResult.textContent=data.script+'\\n\\nSTATUS: '+data.production_status+'\\nCHECAGEM DE FATOS OBRIGATÓRIA: '+(data.fact_check_required?'SIM':'não')+'\\nFATOS/benefícios fornecidos: '+(data.facts_provided?'sim — ainda precisam ser comprovados':'não — não alegar benefícios específicos')+'\\nIDENTIFICAÇÃO DE AFILIADO: '+(data.affiliate_disclosure_required?'obrigatória':'não informada; não alegar vínculo')+'\\n\\nCHECKLIST ANTES DE PUBLICAR:\\n'+(data.prepublication_checklist||[]).map((item,index)=>(index+1)+'. '+item).join('\\n')+'\\n\\nLIMITAÇÃO: '+data.notice;videoScriptResult.style.display='block';videoScriptCopy.style.display='inline-block';videoScriptStatus.textContent='Roteiro estratégico criado. Revise os fatos marcados para confirmação antes de usar.';
+  videoScriptResult.textContent=data.script+'\\n\\nSTATUS: '+data.production_status+'\\nCHECAGEM DE FATOS OBRIGATÓRIA: '+(data.fact_check_required?'SIM':'não')+'\\nFATOS/benefícios fornecidos: '+(data.facts_provided?'sim — ainda precisam ser comprovados':'não — não alegar benefícios específicos')+'\\nIDENTIFICAÇÃO DE AFILIADO: '+(data.affiliate_disclosure_required?'obrigatória':'não informada; não alegar vínculo')+'\\n\\nCHECKLIST ANTES DE PUBLICAR:\\n'+(data.prepublication_checklist||[]).map((item,index)=>(index+1)+'. '+item).join('\\n')+'\\n\\nLIMITAÇÃO: '+data.notice;videoScriptResult.style.display='block';videoScriptCopy.style.display='inline-block';videoScriptToMaker.style.display='inline-block';videoScriptStatus.textContent='Roteiro estratégico criado. Você pode transferir os campos básicos ao criador visual.';
  }catch(error){videoScriptStatus.textContent=error.message;}
  finally{submit.disabled=false;}
 });
 videoScriptCopy?.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(videoScriptResult.textContent);videoScriptStatus.textContent='Roteiro copiado.';}catch(error){videoScriptStatus.textContent='Não foi possível copiar automaticamente neste navegador.';}});
+const videoScriptToMaker=document.getElementById('video-script-to-maker');
+videoScriptToMaker?.addEventListener('click',()=>{
+ const product=document.getElementById('video-product').value.trim();
+ const rawBenefits=document.getElementById('video-benefits').value.trim();
+ const benefits=rawBenefits.split(/[\\n;]+|(?<=[.!?])\\s+/).map(value=>value.replace(/^[-•\\d.)\\s]+/,'').trim()).filter(Boolean);
+ document.getElementById('video-maker-hook').value='Conheça melhor: '+product;
+ document.getElementById('video-maker-benefit1').value=(benefits[0]||'Veja os detalhes e características do produto').slice(0,110);
+ document.getElementById('video-maker-benefit2').value=(benefits[1]||'Confira as informações antes de comprar').slice(0,110);
+ document.getElementById('video-maker-cta').value=document.getElementById('video-affiliate-url').value.trim()?'Confira o link e os detalhes na publicação':'Saiba mais sobre o produto';
+ document.getElementById('video-maker-duration').value=Number(document.getElementById('video-duration').value)<=15?'15':'20';
+ videoMakerStatus.textContent='Roteiro transferido. Falta selecionar uma imagem real com autorização de uso para renderizar o vídeo neste aparelho.';
+ document.getElementById('video-maker-form').scrollIntoView({behavior:'smooth',block:'center'});
+});
+
 const campaignPlanForm=document.getElementById('campaign-plan-form');
 const campaignPlanStatus=document.getElementById('campaign-plan-status');
 const campaignPlanResult=document.getElementById('campaign-plan-result');
