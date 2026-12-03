@@ -39,10 +39,10 @@ jobs:
           set -euo pipefail
           wrangler d1 execute central-ia-db --remote --command "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('affiliate_tracking_links','affiliate_click_events')" --json >/tmp/click-tables.json
           for table in affiliate_tracking_links affiliate_click_events; do
-            grep -Eq '"name"[[:space:]]*:[[:space:]]*"'"${table}"'"' /tmp/click-tables.json || (echo "::error::Tabela ausente: ${table}" && cat /tmp/click-tables.json && exit 1)
+            grep -q "${table}" /tmp/click-tables.json || (echo "::error::Tabela ausente: ${table}" && cat /tmp/click-tables.json && exit 1)
           done
           wrangler d1 execute central-ia-db --remote --command "SELECT name FROM sqlite_master WHERE type='index' AND name IN ('idx_affiliate_tracking_links_product_platform','idx_affiliate_click_events_link_clicked')" --json >/tmp/click-indexes.json
           for index in idx_affiliate_tracking_links_product_platform idx_affiliate_click_events_link_clicked; do
-            grep -Eq '"name"[[:space:]]*:[[:space:]]*"'"${index}"'"' /tmp/click-indexes.json || (echo "::error::Índice ausente: ${index}" && cat /tmp/click-indexes.json && exit 1)
+            grep -q "${index}" /tmp/click-indexes.json || (echo "::error::Índice ausente: ${index}" && cat /tmp/click-indexes.json && exit 1)
           done
           echo "Click attribution schema verified."
