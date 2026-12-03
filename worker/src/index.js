@@ -3782,7 +3782,7 @@ export default {
           );
           const eligibleCount = rankedProducts.length;
           if (eligibleCount > 0) {
-            // Distribui os melhores candidatos ao longo dos nove conteúdos diários.
+            // Distribui nove vídeos por dia: três para cada um dos três canais selecionados.
             // A comissão vem da regra oficial cadastrada; a IA escolhe a melhor oportunidade, não altera a taxa.
             const shortlistCount = Math.min(3, eligibleCount);
             const selectedRank = campaignDraftsToday % shortlistCount;
@@ -3846,7 +3846,7 @@ export default {
               }
             }
           } else {
-            await notifyOwner(env, "affiliate-auto:no-eligible-product:" + campaignDay, "Campanhas automáticas aguardando produto aprovado", "A CENTRAL IA está pronta para gerar até 9 roteiros por dia, mas ainda não encontrou produto com link afiliado HTTPS, programa aprovado e comissão cadastrada. Nenhum conteúdo promocional foi criado.", "warning");
+            await notifyOwner(env, "affiliate-auto:no-eligible-product:" + campaignDay, "Campanhas automáticas aguardando produto aprovado", "A CENTRAL IA está pronta para gerar até 9 vídeos por dia, mas ainda não encontrou produto com link afiliado HTTPS, programa aprovado e comissão cadastrada. Nenhum conteúdo promocional foi criado.", "warning");
           }
         } catch (error) {
           await record(env, "autonomous_affiliate_draft_failed", String(error?.message || "Falha ao gerar rascunho automático").slice(0, 300));
