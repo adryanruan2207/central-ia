@@ -37,12 +37,33 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          wrangler d1 execute central-ia-db --remote --command "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('affiliate_tracking_links','affiliate_click_events')" --json >/tmp/click-tables.json
-          for table in affiliate_tracking_links affiliate_click_events; do
-            grep -q "${table}" /tmp/click-tables.json || (echo "::error::Tabela ausente: ${table}" && cat /tmp/click-tables.json && exit 1)
-          done
-          wrangler d1 execute central-ia-db --remote --command "SELECT name FROM sqlite_master WHERE type='index' AND name IN ('idx_affiliate_tracking_links_product_platform','idx_affiliate_click_events_link_clicked')" --json >/tmp/click-indexes.json
-          for index in idx_affiliate_tracking_links_product_platform idx_affiliate_click_events_link_clicked; do
-            grep -q "${index}" /tmp/click-indexes.json || (echo "::error::Índice ausente: ${index}" && cat /tmp/click-indexes.json && exit 1)
-          done
+          wrangler d1 execute central-ia-db --remote --command "SELECT COUNT(*) AS object_count FROM sqlite_master WHERE type='table' AND name IN ('affiliate_tracking_links','affiliate_click_events')" --json >/tmp/click-tables.json
+          wrangler d1 execute central-ia-db --remote --command "SELECT COUNT(*) AS object_count FROM sqlite_master WHERE type='index' AND name IN ('idx_affiliate_tracking_links_product_platform','idx_affiliate_click_events_link_clicked')" --json >/tmp/click-indexes.json
+          python - <<'PY'
+          import json
+          import sys
+
+          def find_counts(value):
+              if isinstance(value, dict):
+                  if "object_count" in value:
+                      yield value["object_count"]
+                  for nested in value.values():
+                      yield from find_counts(nested)
+              elif isinstance(value, list):
+                  for nested in value:
+                      yield from find_counts(nested)
+
+          for filename, label in [
+              ("/tmp/click-tables.json", "affiliate tracking tables"),
+              ("/tmp/click-indexes.json", "affiliate tracking indexes"),
+          ]:
+              with open(filename, encoding="utf-8") as source:
+                  payload = json.load(source)
+              counts = list(find_counts(payload))
+              if not counts or int(counts[0]) != 2:
+                  print(f"::error::{label} verification failed")
+                  print(json.dumps(payload, ensure_ascii=False))
+                  sys.exit(1)
+              print(f"{label}: {counts[0]}/2 verified")
+          PY
           echo "Click attribution schema verified."
