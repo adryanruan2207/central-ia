@@ -38,3 +38,11 @@ test("campaign readiness explains provider-specific verification gaps without fa
   assert.match(route, /Este programa ainda não possui integração oficial de verificação de comissão na CENTRAL IA/);
   assert.match(route, /\/awin\/i\.test\(String\(item\.program_name \|\| ""\)\)/);
 });
+
+
+test("campaign kit returns the existing draft when concurrent requests share an idempotency key", () => {
+  assert.match(route, /ON CONFLICT\\(id\\) DO NOTHING/);
+  assert.match(route, /if \(idempotency\.key && Number\(inserted\?\.meta\?\.changes \|\| 0\) !== 1\)/);
+  assert.match(route, /Campanha já registrada; rascunho existente preservado/);
+  assert.match(route, /Esta chave de idempotência já foi usada com dados diferentes/);
+});
