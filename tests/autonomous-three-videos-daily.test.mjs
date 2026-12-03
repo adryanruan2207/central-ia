@@ -8,14 +8,14 @@ const end = worker.indexOf("// Processa no máximo uma tarefa segura por ciclo",
 assert.ok(start >= 0 && end > start, "daily autonomous campaign cycle must exist");
 const cycle = worker.slice(start, end);
 
-test("autonomous affiliate content is capped at three drafts per São Paulo calendar day", () => {
-  assert.match(cycle, /WHERE title LIKE \? LIMIT 3/);
-  assert.match(cycle, /campaignDraftsToday < 3/);
-  assert.match(cycle, /SELECT COUNT\(\*\) FROM \(SELECT id FROM publication_queue WHERE title LIKE \? LIMIT 3\)\) < 3/);
+test("autonomous affiliate content is capped at nine drafts per São Paulo calendar day", () => {
+  assert.match(cycle, /WHERE title LIKE \? LIMIT 9/);
+  assert.match(cycle, /campaignDraftsToday < 9/);
+  assert.match(cycle, /SELECT COUNT\(\*\) FROM \(SELECT id FROM publication_queue WHERE title LIKE \? LIMIT 9\)\) < 9/);
   assert.match(cycle, /status, created_at, updated_at\) SELECT \?, \?, \?, \?, \?, NULL, 'draft'/);
 });
 
-test("the three daily drafts are distributed once each across TikTok, Instagram Reels, and YouTube Shorts", () => {
+test("nine daily drafts are distributed three times each across TikTok, Instagram Reels, and YouTube Shorts", () => {
   assert.match(cycle, /\{ id: "tiktok", channel: "tiktok", label: "TikTok" \}/);
   assert.match(cycle, /\{ id: "instagram", channel: "instagram", label: "Instagram Reels" \}/);
   assert.match(cycle, /\{ id: "youtube_shorts", channel: "youtube", label: "YouTube Shorts" \}/);
