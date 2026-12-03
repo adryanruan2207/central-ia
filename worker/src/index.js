@@ -1674,7 +1674,6 @@ Regras obrigatórias de integridade: trate os benefícios e fatos fornecidos com
       (!isAwinProduct || (awinAdvertiserMatched && awinPartnershipActive));
     if (isAwinProduct && (!item.awin_advertiser_id || !item.awin_feed_product_id)) blockers.push("Produto Awin sem vínculo verificável com anunciante e ID do feed");
     if (isAwinProduct && !/^https:\/\//i.test(String(item.source_image_url || ""))) blockers.push("Produto Awin sem imagem HTTPS de origem oficial no feed");
-    if (isAwinProduct && !/^https:\/\//i.test(String(item.source_image_url || ""))) blockers.push("Produto Awin sem imagem HTTPS de origem oficial no feed");
     if (isAwinProduct && !awinPartnershipActive) blockers.push("Parceria ACTIVE do anunciante Awin não confirmada para este publisher");
     if (isAwinProduct && awinCommissionVerification && !awinAdvertiserMatched) blockers.push("Registro de comissão Awin não corresponde ao anunciante vinculado ao produto");
     if (!commissionVerified) blockers.push(/awin/i.test(String(item.program_name || "")) ? "Comissão não confirmada recentemente pela API oficial Awin para este programa e esta taxa" : "Este programa ainda não possui integração oficial de verificação de comissão na CENTRAL IA; a taxa cadastrada não será tratada como confirmada");
