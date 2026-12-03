@@ -364,12 +364,12 @@ test("kit afiliado cria rascunho interno com divulgação e link rastreável, se
   assert.doesNotMatch(section, /fetch\([^\n]*(instagram|tiktok|facebook|youtube)/i);
 });
 
-test("cron gera até nove rascunhos afiliados por dia sem publicar externamente", () => {
-  const start = worker.indexOf("Produção autônoma de até 9 rascunhos por dia");
+test("cron gera até três rascunhos afiliados por dia sem publicar externamente", () => {
+  const start = worker.indexOf("Produção autônoma de até 3 rascunhos por dia");
   const end = worker.indexOf("Processa no máximo uma tarefa segura por ciclo", start);
   assert.notEqual(start, -1);
   const section = worker.slice(start, end);
-  assert.match(section, /campaignDraftsToday < 9/);
+  assert.match(section, /campaignDraftsToday < 3/);
   assert.match(section, /p\.status IN \('ready', 'approved'\)/);
   assert.match(section, /a\.status = 'approved'/);
   assert.match(section, /p\.affiliate_url LIKE 'https:\/\/%'/);
@@ -381,7 +381,7 @@ test("cron gera até nove rascunhos afiliados por dia sem publicar externamente"
   assert.match(section, /affiliate_opportunity_selected/);
   assert.match(section, /INSERT INTO publication_queue/);
   assert.ok(section.includes("SELECT ?, ?, ?, ?, ?, NULL, 'draft', ?, ?"));
-  assert.ok(section.includes("SELECT COUNT(*) FROM (SELECT id FROM publication_queue WHERE title LIKE ? LIMIT 9)"));
+  assert.ok(section.includes("SELECT COUNT(*) FROM (SELECT id FROM publication_queue WHERE title LIKE ? LIMIT 3)"));
   assert.ok(section.includes("NOT EXISTS (SELECT 1 FROM publication_queue WHERE title = ?)"));
   assert.ok(section.includes("insertedDraft?.meta?.changes"));
   assert.ok(section.includes("autonomous_affiliate_draft_skipped"));
