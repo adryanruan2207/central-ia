@@ -530,7 +530,8 @@ async function runMinuteHealthAudit(env, checkedAt) {
   ["awin_feed_products_table", () => env.DB.prepare("SELECT 1 FROM awin_feed_products LIMIT 1").first()],
   ["awin_commission_groups_table", () => env.DB.prepare("SELECT 1 FROM awin_commission_groups LIMIT 1").first()],
   ["awin_commission_sync_state_table", () => env.DB.prepare("SELECT 1 FROM awin_commission_sync_state LIMIT 1").first()],
-  ["awin_feed_sync_state_table", () => env.DB.prepare("SELECT 1 FROM awin_feed_sync_state LIMIT 1").first()]
+  ["awin_feed_sync_state_table", () => env.DB.prepare("SELECT 1 FROM awin_feed_sync_state LIMIT 1").first()],
+  ["affiliate_conversion_events_table", () => env.DB.prepare("SELECT 1 FROM affiliate_conversion_events LIMIT 1").first()]
  ];
  const results = await Promise.all(checks.map(async ([name, test]) => {
   try { await test(); return {name, ok:true}; }
@@ -695,7 +696,7 @@ async function handle(request, env) {
       try {
         await env.DB.prepare("SELECT 1 AS ok").first();
         database.ok = true;
-        const requiredTables = ["tasks","activity_log","affiliate_products","supplier_leads","affiliate_programs","publication_queue","chat_messages","notifications","system_health_checks","commerce_accounts","advertiser_leads","awin_advertisers","awin_feed_products","awin_commission_groups","awin_commission_sync_state","awin_feed_sync_state","affiliate_tracking_links","affiliate_click_events"];
+        const requiredTables = ["tasks","activity_log","affiliate_products","supplier_leads","affiliate_programs","publication_queue","chat_messages","notifications","system_health_checks","commerce_accounts","advertiser_leads","awin_advertisers","awin_feed_products","awin_commission_groups","awin_commission_sync_state","awin_feed_sync_state","affiliate_tracking_links","affiliate_click_events","affiliate_conversion_events"];
         const checks = await Promise.all(requiredTables.map(async table => {
           try { await env.DB.prepare("SELECT 1 FROM " + table + " LIMIT 1").first(); return [table,true]; }
           catch { return [table,false]; }
@@ -814,6 +815,31 @@ async function handle(request, env) {
       tracking: rows.results || [],
       measurement: "cliques registrados nos redirecionamentos da CENTRAL IA",
       limitations: ["Cliques não equivalem a visitantes únicos.", "Vendas e comissões dependem de confirmação da rede de afiliados."]
+    });
+  }
+
+  if (url.pathname === "/affiliates/tracking/conversions" && request.method === "GET") {
+    const requested = Number(url.searchParams.get("limit") || 100);
+    const limit = Number.isInteger(requested) ? Math.max(1, Math.min(requested, 200)) : 100;
+    const rows = await env.DB.prepare(
+      "SELECT c.product_id, p.name AS product_name, c.platform, c.publication_id, c.commission_currency AS currency, " +
+      "COUNT(*) AS transactions, " +
+      "SUM(CASE WHEN c.commission_status = 'pending' THEN 1 ELSE 0 END) AS pending_sales, " +
+      "SUM(CASE WHEN c.commission_status = 'approved' THEN 1 ELSE 0 END) AS approved_sales, " +
+      "SUM(CASE WHEN c.paid_to_publisher = 1 THEN 1 ELSE 0 END) AS paid_transactions, " +
+      "ROUND(SUM(CASE WHEN c.commission_status = 'pending' THEN COALESCE(c.commission_amount, 0) ELSE 0 END), 4) AS pending_commission, " +
+      "ROUND(SUM(CASE WHEN c.commission_status = 'approved' AND c.paid_to_publisher = 0 THEN COALESCE(c.commission_amount, 0) ELSE 0 END), 4) AS approved_unpaid_commission, " +
+      "ROUND(SUM(CASE WHEN c.paid_to_publisher = 1 THEN COALESCE(c.commission_amount, 0) ELSE 0 END), 4) AS paid_commission, " +
+      "ROUND(SUM(COALESCE(c.sale_amount, 0)), 4) AS sale_value, MAX(c.synced_at) AS last_synced_at " +
+      "FROM affiliate_conversion_events c LEFT JOIN affiliate_products p ON p.id = c.product_id " +
+      "GROUP BY c.product_id, p.name, c.platform, c.publication_id, c.commission_currency " +
+      "ORDER BY paid_commission DESC, approved_sales DESC, pending_sales DESC LIMIT ?"
+    ).bind(limit).all();
+    return json({
+      conversions: rows.results || [],
+      source: "Awin Publisher API, transações correspondentes a ClickRef de campanhas CENTRAL IA",
+      accounting_note: "Comissões pendentes não são receita aprovada. Comissões aprovadas só são consideradas pagas quando paidToPublisher=true. Moedas não são convertidas entre si.",
+      limitations: ["Somente transações que retornem o ClickRef da campanha podem ser atribuídas ao produto e vídeo.", "Vendas sem ClickRef correspondente permanecem nos totais gerais da Awin e não são atribuídas individualmente."]
     });
   }
 
