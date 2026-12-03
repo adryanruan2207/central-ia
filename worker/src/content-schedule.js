@@ -27,6 +27,12 @@ function zonedParts(date) {
   };
 }
 
+export function getBrazilianContentDateKey(date = new Date()) {
+  const current = date instanceof Date ? date : new Date(date);
+  if (!Number.isFinite(current.getTime())) throw new TypeError("Data de referência inválida.");
+  return localDateKey(zonedParts(current));
+}
+
 function localDateKey(parts) {
   return [parts.year, String(parts.month).padStart(2, "0"), String(parts.day).padStart(2, "0")].join("-");
 }
