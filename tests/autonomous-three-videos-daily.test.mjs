@@ -20,7 +20,7 @@ test("nine daily drafts are distributed three times each across TikTok, Instagra
   assert.match(cycle, /\{ id: "instagram", channel: "instagram", label: "Instagram Reels" \}/);
   assert.match(cycle, /\{ id: "youtube_shorts", channel: "youtube", label: "YouTube Shorts" \}/);
   assert.match(cycle, /const platform = platforms\[campaignDraftsToday % 3\]/);
-  assert.match(cycle, /const variationIndex = campaignDraftsToday \+ 1/);
+  assert.match(cycle, /const variationIndex = Math\\.floor\\(campaignDraftsToday \/ 3\\) \\+ 1/);
 });
 
 test("the automated cycle creates internal drafts only; it does not claim to render or publish videos", () => {
