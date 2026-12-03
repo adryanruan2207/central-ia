@@ -3834,7 +3834,7 @@ export default {
               const scheduledAt = getNextContentSlot(platform.id, variationIndex, new Date(now));
               const insertedDraft = await env.DB.prepare(
                 "INSERT INTO publication_queue(id, channel, title, content, affiliate_url, scheduled_at, status, created_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, 'draft', ?, ? WHERE (SELECT COUNT(*) FROM (SELECT id FROM publication_queue WHERE title LIKE ? LIMIT 9)) < 9 AND NOT EXISTS (SELECT 1 FROM publication_queue WHERE title = ?)"
-              ).bind(publicationId, platform.channel, publicationTitle, content, product.affiliate_url, createdAt, createdAt, campaignPrefix + "%", publicationTitle).run();
+              ).bind(publicationId, platform.channel, publicationTitle, content, product.affiliate_url, scheduledAt, createdAt, createdAt, campaignPrefix + "%", publicationTitle).run();
               if (Number(insertedDraft?.meta?.changes || 0) === 1) {
                 await record(env, "autonomous_affiliate_draft_created", JSON.stringify({
                   id: publicationId, product_id: product.id, platform: platform.id, variation_index: variationIndex,
