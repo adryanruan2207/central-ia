@@ -22,6 +22,9 @@ test("campaign kit requires fresh Awin verification matching the saved commissio
   assert.match(route, /\/awin\/i\.test\(String\(item\.program_name \|\| ""\)\)/);
   assert.match(route, /Math\.abs\(verifiedRate - commissionRate\) < 0\.000001/);
   assert.match(route, /Comissão não confirmada recentemente pela API oficial Awin/);
+  assert.match(route, /p\.source_image_url/);
+  assert.match(route, /Produto Awin sem imagem HTTPS de origem oficial no feed/);
+  assert.match(route, /A URL de origem não comprova licença/);
 });
 
 test("campaign kit returns a conflict before generating or saving a draft when blocked", () => {

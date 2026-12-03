@@ -18,6 +18,8 @@ test("Awin campaign readiness requires the exact feed product and an active part
   assert.match(readiness, /\.bind\(String\(env\.AWIN_PUBLISHER_ID \|\| ""\)\)\.all\(\)/);
   assert.match(readiness, /Produto Awin sem vínculo verificável com anunciante e ID do feed/);
   assert.match(readiness, /Parceria ACTIVE do anunciante Awin não confirmada para este publisher/);
+  assert.match(readiness, /p\.source_image_url/);
+  assert.match(readiness, /Produto Awin sem imagem HTTPS de origem oficial no feed/);
 });
 
 test("Awin commission verification must identify the same advertiser mapped to the product", () => {
@@ -30,6 +32,8 @@ test("direct campaign-kit requests enforce the same Awin advertiser and partners
   assert.match(kit, /p\.awin_advertiser_id, p\.awin_feed_product_id/);
   assert.match(kit, /aa\.publisher_id = \? AND aa\.advertiser_id = p\.awin_advertiser_id AND aa\.partnership_status = 'ACTIVE'/);
   assert.match(kit, /awinAdvertiserMatched && awinPartnershipActive/);
+  assert.match(kit, /p\.source_image_url/);
+  assert.match(kit, /Produto Awin sem imagem HTTPS de origem oficial no feed/);
   const blocker = kit.indexOf("if (blockers.length) return json");
   const ai = kit.indexOf("env.AI.run");
   assert.ok(blocker >= 0 && ai > blocker);
