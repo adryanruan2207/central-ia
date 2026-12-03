@@ -3724,7 +3724,7 @@ export default {
         await record(env, "autonomous_plan_created", JSON.stringify({ id: autonomousId, title: autonomousTitle }));
       }
 
-      // Produção autônoma de até 9 rascunhos por dia (3 por canal).
+      // Produção autônoma de até 3 rascunhos por dia (um por canal).
       // Cada execução cria no máximo um rascunho para distribuir carga e evitar picos de IA.
       // A fila permanece em draft: nenhuma API social é chamada nesta etapa.
       // Só libera automaticamente produtos Awin com taxa e produto confirmados recentemente pela API oficial.
