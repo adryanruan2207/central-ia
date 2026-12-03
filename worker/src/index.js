@@ -1642,8 +1642,8 @@ Regras obrigatórias de integridade: trate os benefícios e fatos fornecidos com
     const creativeAngle = creativeAngles[variationIndex - 1];
     if (!productId) return json({ error: "Produto não informado." }, 400);
     const item = await env.DB.prepare(
-      "SELECT p.id, p.name, p.marketplace, p.product_url, p.affiliate_url, p.affiliate_program_id, p.commission_rate, p.commission_source_url, p.notes, a.name AS program_name, a.status AS program_status, (SELECT MAX(created_at) FROM activity_log WHERE event = 'affiliate_product_researched' AND json_valid(details) AND json_extract(details, '$.product_id') = p.id) AS last_researched_at, (SELECT details FROM activity_log WHERE event = 'awin_product_commission_verified' AND json_valid(details) AND json_extract(details, '$.product_id') = p.id ORDER BY created_at DESC LIMIT 1) AS awin_commission_verification, (SELECT MAX(created_at) FROM activity_log WHERE event = 'awin_product_commission_verified' AND json_valid(details) AND json_extract(details, '$.product_id') = p.id) AS awin_commission_verified_at FROM affiliate_products p LEFT JOIN affiliate_programs a ON a.id = p.affiliate_program_id WHERE p.id = ?"
-    ).bind(productId).first();
+      "SELECT p.id, p.name, p.marketplace, p.product_url, p.affiliate_url, p.affiliate_program_id, p.commission_rate, p.commission_source_url, p.awin_advertiser_id, p.awin_feed_product_id, p.notes, a.name AS program_name, a.status AS program_status, (SELECT MAX(created_at) FROM activity_log WHERE event = 'affiliate_product_researched' AND json_valid(details) AND json_extract(details, '$.product_id') = p.id) AS last_researched_at, (SELECT details FROM activity_log WHERE event = 'awin_product_commission_verified' AND json_valid(details) AND json_extract(details, '$.product_id') = p.id ORDER BY created_at DESC LIMIT 1) AS awin_commission_verification, (SELECT MAX(created_at) FROM activity_log WHERE event = 'awin_product_commission_verified' AND json_valid(details) AND json_extract(details, '$.product_id') = p.id) AS awin_commission_verified_at, EXISTS (SELECT 1 FROM awin_advertisers aa WHERE aa.publisher_id = ? AND aa.advertiser_id = p.awin_advertiser_id AND aa.partnership_status = 'ACTIVE') AS awin_partnership_active FROM affiliate_products p LEFT JOIN affiliate_programs a ON a.id = p.affiliate_program_id WHERE p.id = ?"
+    ).bind(String(env.AWIN_PUBLISHER_ID || ""), productId).first();
     if (!item) return json({ error: "Produto não encontrado." }, 404);
     const blockers = [];
     if (!item.product_url || !/^https:\/\//i.test(String(item.product_url))) blockers.push("link original HTTPS ausente");
@@ -1664,7 +1664,17 @@ Regras obrigatórias de integridade: trate os benefícios e fatos fornecidos com
     const awinVerificationAgeMs = Date.now() - awinVerificationAtMs;
     const awinVerificationFresh = Boolean(awinCommissionVerification && Number.isFinite(awinVerificationAtMs) && awinVerificationAgeMs >= 0 && awinVerificationAgeMs <= 7 * 86400000);
     const verifiedRate = Number(awinCommissionVerification?.commission_rate);
-    const commissionVerified = /awin/i.test(String(item.program_name || "")) && awinVerificationFresh && Number.isFinite(verifiedRate) && commissionValid && Math.abs(verifiedRate - commissionRate) < 0.000001;
+    const awinProgramMatched = /awin/i.test(String(item.program_name || ""));
+    const awinAdvertiserMatched = Boolean(item.awin_advertiser_id && item.awin_feed_product_id &&
+      String(awinCommissionVerification?.advertiser_id || "") === String(item.awin_advertiser_id));
+    const awinPartnershipActive = Number(item.awin_partnership_active) === 1;
+    const isAwinProduct = /^awin$/i.test(String(item.marketplace || "")) || awinProgramMatched;
+    const commissionVerified = awinProgramMatched && awinVerificationFresh && Number.isFinite(verifiedRate) &&
+      commissionValid && Math.abs(verifiedRate - commissionRate) < 0.000001 &&
+      (!isAwinProduct || (awinAdvertiserMatched && awinPartnershipActive));
+    if (isAwinProduct && (!item.awin_advertiser_id || !item.awin_feed_product_id)) blockers.push("Produto Awin sem vínculo verificável com anunciante e ID do feed");
+    if (isAwinProduct && !awinPartnershipActive) blockers.push("Parceria ACTIVE do anunciante Awin não confirmada para este publisher");
+    if (isAwinProduct && awinCommissionVerification && !awinAdvertiserMatched) blockers.push("Registro de comissão Awin não corresponde ao anunciante vinculado ao produto");
     if (!commissionVerified) blockers.push(/awin/i.test(String(item.program_name || "")) ? "Comissão não confirmada recentemente pela API oficial Awin para este programa e esta taxa" : "Este programa ainda não possui integração oficial de verificação de comissão na CENTRAL IA; a taxa cadastrada não será tratada como confirmada");
     if (blockers.length) return json({ error: "Campanha bloqueada: " + blockers.join("; ") + ". Corrija os requisitos antes de gerar material promocional.", blockers }, 409);
     if (!env.AI) return json({ error: "Workers AI ainda não está vinculado." }, 503);
@@ -1813,8 +1823,8 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
 
   if (url.pathname === "/affiliates/campaign-readiness" && request.method === "GET") {
     const result = await env.DB.prepare(
-      "SELECT p.id, p.name, p.marketplace, p.product_url, p.affiliate_url, p.affiliate_program_id, p.commission_rate, p.commission_source_url, p.source_currency, p.status, p.notes, p.created_at, (SELECT MAX(created_at) FROM activity_log WHERE event = 'affiliate_product_researched' AND json_valid(details) AND json_extract(details, '$.product_id') = p.id) AS last_researched_at, (SELECT details FROM activity_log WHERE event = 'awin_product_commission_verified' AND json_valid(details) AND json_extract(details, '$.product_id') = p.id ORDER BY created_at DESC LIMIT 1) AS awin_commission_verification, (SELECT MAX(created_at) FROM activity_log WHERE event = 'awin_product_commission_verified' AND json_valid(details) AND json_extract(details, '$.product_id') = p.id) AS awin_commission_verified_at, a.name AS program_name, a.status AS program_status FROM affiliate_products p LEFT JOIN affiliate_programs a ON a.id = p.affiliate_program_id ORDER BY p.created_at DESC LIMIT 200"
-    ).all();
+      "SELECT p.id, p.name, p.marketplace, p.product_url, p.affiliate_url, p.affiliate_program_id, p.commission_rate, p.commission_source_url, p.source_currency, p.awin_advertiser_id, p.awin_feed_product_id, p.status, p.notes, p.created_at, (SELECT MAX(created_at) FROM activity_log WHERE event = 'affiliate_product_researched' AND json_valid(details) AND json_extract(details, '$.product_id') = p.id) AS last_researched_at, (SELECT details FROM activity_log WHERE event = 'awin_product_commission_verified' AND json_valid(details) AND json_extract(details, '$.product_id') = p.id ORDER BY created_at DESC LIMIT 1) AS awin_commission_verification, (SELECT MAX(created_at) FROM activity_log WHERE event = 'awin_product_commission_verified' AND json_valid(details) AND json_extract(details, '$.product_id') = p.id) AS awin_commission_verified_at, EXISTS (SELECT 1 FROM awin_advertisers aa WHERE aa.publisher_id = ? AND aa.advertiser_id = p.awin_advertiser_id AND aa.partnership_status = 'ACTIVE') AS awin_partnership_active, a.name AS program_name, a.status AS program_status FROM affiliate_products p LEFT JOIN affiliate_programs a ON a.id = p.affiliate_program_id ORDER BY p.created_at DESC LIMIT 200"
+    ).bind(String(env.AWIN_PUBLISHER_ID || "")).all();
     const products = (result.results || []).map(item => {
       const blockers = [];
       const lastResearchedAtMs = Date.parse(item.last_researched_at || "");
@@ -1835,7 +1845,12 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
       const awinProgramMatched = /awin/i.test(String(item.program_name || ""));
       const verifiedRate = Number(awinCommissionVerification?.commission_rate);
       const awinRateMatches = awinVerificationFresh && Number.isFinite(verifiedRate) && commissionValid && Math.abs(verifiedRate - commissionRate) < 0.000001;
-      const commissionVerified = awinProgramMatched && awinRateMatches;
+      const awinAdvertiserMatched = Boolean(item.awin_advertiser_id && item.awin_feed_product_id &&
+        String(awinCommissionVerification?.advertiser_id || "") === String(item.awin_advertiser_id));
+      const awinPartnershipActive = Number(item.awin_partnership_active) === 1;
+      const isAwinProduct = /^awin$/i.test(String(item.marketplace || "")) || awinProgramMatched;
+      const commissionVerified = awinProgramMatched && awinRateMatches &&
+        (!isAwinProduct || (awinAdvertiserMatched && awinPartnershipActive));
       if (!productUrlValid) blockers.push("Link original HTTPS ausente ou inválido");
       if (!affiliateUrlValid) blockers.push("Link rastreável HTTPS de afiliado ausente ou inválido");
       if (!commissionValid) blockers.push("Comissão positiva entre 0 e 100 não cadastrada");
@@ -1843,6 +1858,9 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
       if (!item.affiliate_program_id) blockers.push("Programa de afiliados não vinculado");
       else if (item.program_status !== "approved") blockers.push("Programa ainda não está marcado como aprovado");
       if (/^awin$/i.test(String(item.marketplace || "")) && item.source_currency !== "BRL") blockers.push("Produto Awin sem preço confirmado em reais (BRL) no feed brasileiro");
+      if (isAwinProduct && (!item.awin_advertiser_id || !item.awin_feed_product_id)) blockers.push("Produto Awin sem vínculo verificável com anunciante e ID do feed");
+      if (isAwinProduct && !awinPartnershipActive) blockers.push("Parceria ACTIVE do anunciante Awin não confirmada para este publisher");
+      if (isAwinProduct && awinCommissionVerification && !awinAdvertiserMatched) blockers.push("Registro de comissão Awin não corresponde ao anunciante vinculado ao produto");
       if (!commissionVerified) blockers.push(/awin/i.test(String(item.program_name || "")) ? "Comissão não confirmada recentemente pela API oficial Awin para este programa e esta taxa" : "Este programa ainda não possui integração oficial de verificação de comissão na CENTRAL IA; a taxa cadastrada não será tratada como confirmada");
       const ready = blockers.length === 0;
       const nextActions = [...new Set(blockers.map(blocker => {
