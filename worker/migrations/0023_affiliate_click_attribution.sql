@@ -24,3 +24,5 @@ ON affiliate_click_events(tracking_link_id, clicked_at DESC);
 -- Verification workflow uses structured D1 query counts.
 
 -- Re-run D1 verification after supporting Wrangler result field variants.
+
+-- Verify schema with direct table and index queries.
