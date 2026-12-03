@@ -41,8 +41,8 @@ test("auditoria e monitores usam consultas limitadas em vez de COUNT(*) integral
   assert.match(audit, /ok:!taskFlow\.stale_processing && !taskFlow\.queued_over_24h/);
   assert.match(worker, /SELECT id FROM publication_queue WHERE status = 'queued'.*LIMIT 1/);
   assert.match(worker, /SELECT id FROM tasks WHERE status IN \('queued', 'processing'\) LIMIT 1/);
-  assert.match(worker, /SELECT id FROM publication_queue WHERE title LIKE \? LIMIT 3/);
-  assert.ok(worker.includes("SELECT COUNT(*) FROM (SELECT id FROM publication_queue WHERE title LIKE ? LIMIT 3)"));
+  assert.match(worker, /SELECT id FROM publication_queue WHERE title LIKE \? LIMIT 9/);
+  assert.ok(worker.includes("SELECT COUNT(*) FROM (SELECT id FROM publication_queue WHERE title LIKE ? LIMIT 9)"));
 });
 
 test("lista de produtos informa indisponibilidade por limite D1 sem mascarar a causa", () => {
