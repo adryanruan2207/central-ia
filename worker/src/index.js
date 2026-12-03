@@ -2,6 +2,7 @@ import { validateWranglerCandidate } from "./config-validation.js";
 import { handleInstagramOAuthRoute, refreshInstagramTokenIfDue } from "./instagram-oauth.js";
 import { getBrazilianContentDateKey, getNextContentSlot } from "./content-schedule.js";
 import { isRetryableTaskError, shouldRetryTask } from "./task-retry.js";
+import { getIdempotencyKey, makeIdempotentId } from "./idempotency.js";
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
@@ -3244,6 +3245,21 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
       const account = await env.DB.prepare("SELECT id FROM commerce_accounts WHERE id = ?").bind(commerceAccountId).first();
       if (!account) return json({ error: "O perfil comercial selecionado não existe. Atualize a lista e tente novamente." }, 404);
     }
+    const idempotency = getIdempotencyKey(request, body);
+    if (idempotency.error) return json({ error: idempotency.error }, 400);
+    const idempotentId = idempotency.key ? await makeIdempotentId("publication", idempotency.key) : null;
+    if (idempotentId) {
+      const prior = accountColumnReady
+        ? await env.DB.prepare("SELECT id, channel, title, content, affiliate_url, scheduled_at, commerce_account_id, status FROM publication_queue WHERE id = ?").bind(idempotentId).first()
+        : await env.DB.prepare("SELECT id, channel, title, content, affiliate_url, scheduled_at, status FROM publication_queue WHERE id = ?").bind(idempotentId).first();
+      if (prior) {
+        const same = prior.channel === channel && prior.title === title && prior.content === content &&
+          (prior.affiliate_url || null) === (affiliateUrl || null) && (prior.scheduled_at || null) === normalizedSchedule &&
+          (!accountColumnReady || (prior.commerce_account_id || null) === (commerceAccountId || null));
+        if (!same) return json({ error: "Esta chave de idempotência já foi usada com dados diferentes." }, 409);
+        return json({ id: prior.id, status: prior.status, duplicate: true, message: "Solicitação já processada; publicação existente preservada." }, 200);
+      }
+    }
     const existing = accountColumnReady
       ? await env.DB.prepare(
           "SELECT id, status FROM publication_queue WHERE channel = ? AND title = ? AND content = ? AND affiliate_url IS ? AND scheduled_at IS ? AND commerce_account_id IS ? AND status IN ('draft', 'queued', 'paused', 'needs_connection') ORDER BY created_at DESC LIMIT 1"
@@ -3259,17 +3275,27 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
         message: "Conteúdo idêntico já existe na fila. A CENTRAL IA manteve o registro existente para evitar duplicação."
       }, 200);
     }
-    const id = crypto.randomUUID();
+    const id = idempotentId || crypto.randomUUID();
     const now = new Date().toISOString();
     const status = normalizedSchedule ? "queued" : "draft";
     if (accountColumnReady) {
       await env.DB.prepare(
-        "INSERT INTO publication_queue(id, channel, title, content, affiliate_url, scheduled_at, commerce_account_id, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        (idempotentId ? "INSERT OR IGNORE INTO " : "INSERT INTO ") + "publication_queue(id, channel, title, content, affiliate_url, scheduled_at, commerce_account_id, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
       ).bind(id, channel, title, content, affiliateUrl || null, normalizedSchedule, commerceAccountId || null, status, now, now).run();
     } else {
       await env.DB.prepare(
-        "INSERT INTO publication_queue(id, channel, title, content, affiliate_url, scheduled_at, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        (idempotentId ? "INSERT OR IGNORE INTO " : "INSERT INTO ") + "publication_queue(id, channel, title, content, affiliate_url, scheduled_at, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
       ).bind(id, channel, title, content, affiliateUrl || null, normalizedSchedule, status, now, now).run();
+    }
+    if (idempotentId) {
+      const saved = accountColumnReady
+        ? await env.DB.prepare("SELECT id, channel, title, content, affiliate_url, scheduled_at, commerce_account_id, status FROM publication_queue WHERE id = ?").bind(id).first()
+        : await env.DB.prepare("SELECT id, channel, title, content, affiliate_url, scheduled_at, status FROM publication_queue WHERE id = ?").bind(id).first();
+      const same = saved && saved.channel === channel && saved.title === title && saved.content === content &&
+        (saved.affiliate_url || null) === (affiliateUrl || null) && (saved.scheduled_at || null) === normalizedSchedule &&
+        (!accountColumnReady || (saved.commerce_account_id || null) === (commerceAccountId || null));
+      if (!same) return json({ error: "Esta chave de idempotência já foi usada com dados diferentes." }, 409);
+      if (saved.status !== status) return json({ id: saved.id, status: saved.status, duplicate: true, message: "Solicitação já processada; publicação existente preservada." }, 200);
     }
     await record(env, "publication_draft_created", JSON.stringify({ id, channel, status, commerce_account_id: commerceAccountId || null, affiliate_disclosure_added: affiliateDisclosureAdded }));
     return json({
@@ -3309,12 +3335,27 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
     const type = ["research", "analysis", "draft", "maintenance"].includes(body.task_type) ? body.task_type : "research";
     if (!title) return json({ error: "Informe o título da tarefa" }, 400);
     const requiresApproval = body.requires_approval === true;
-    const id = crypto.randomUUID();
+    const idempotency = getIdempotencyKey(request, body);
+    if (idempotency.error) return json({ error: idempotency.error }, 400);
+    const id = idempotency.key ? await makeIdempotentId("task", idempotency.key) : crypto.randomUUID();
     const now = new Date().toISOString();
-    await env.DB.prepare(
-      "INSERT INTO tasks(id, title, task_type, status, requires_approval, created_at, updated_at) VALUES (?, ?, ?, 'queued', ?, ?, ?)"
-    ).bind(id, title, type, requiresApproval ? 1 : 0, now, now).run();
-    await record(env, "task_created", JSON.stringify({ id, type, requiresApproval }));
+    if (idempotency.key) {
+      await env.DB.prepare(
+        "INSERT OR IGNORE INTO tasks(id, title, task_type, status, requires_approval, created_at, updated_at) VALUES (?, ?, ?, 'queued', ?, ?, ?)"
+      ).bind(id, title, type, requiresApproval ? 1 : 0, now, now).run();
+      const saved = await env.DB.prepare("SELECT id, title, task_type, status, requires_approval FROM tasks WHERE id = ?").bind(id).first();
+      if (!saved || saved.title !== title || saved.task_type !== type || Number(saved.requires_approval) !== (requiresApproval ? 1 : 0)) {
+        return json({ error: "Esta chave de idempotência já foi usada com dados diferentes." }, 409);
+      }
+      if (saved.status !== "queued") return json({ id, status: saved.status, requires_approval: requiresApproval, duplicate: true, message: "Solicitação já processada; tarefa existente preservada." }, 200);
+      const inserted = await env.DB.prepare("SELECT created_at FROM tasks WHERE id = ?").bind(id).first();
+      if (inserted?.created_at !== now) return json({ id, status: saved.status, requires_approval: requiresApproval, duplicate: true, message: "Solicitação já registrada; tarefa existente preservada." }, 200);
+    } else {
+      await env.DB.prepare(
+        "INSERT INTO tasks(id, title, task_type, status, requires_approval, created_at, updated_at) VALUES (?, ?, ?, 'queued', ?, ?, ?)"
+      ).bind(id, title, type, requiresApproval ? 1 : 0, now, now).run();
+    }
+    await record(env, "task_created", JSON.stringify({ id, type, requiresApproval, idempotent: Boolean(idempotency.key) }));
     return json({ id, status: "queued", requires_approval: requiresApproval, message: requiresApproval ? "Tarefa registrada e aguardando autorização." : "Tarefa registrada para processamento automático na nuvem." }, 201);
   }
   return json({ error: "Rota não encontrada" }, 404);
