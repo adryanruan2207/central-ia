@@ -15,13 +15,15 @@ test("autonomous affiliate drafts require a fresh official Awin commission verif
   assert.match(selection, /json_extract\(v\.details, '\$\.product_id'\) = p\.id/);
   assert.match(selection, /CAST\(json_extract\(v\.details, '\$\.commission_rate'\) AS REAL\) = p\.commission_rate/);
   assert.match(selection, /v\.created_at >= \? AND v\.created_at <= \?/);
-  assert.match(selection, /\.bind\(commissionVerificationCutoff, now\)\.all\(\)/);
+  assert.match(selection, /\.bind\(String\(env\.AWIN_PUBLISHER_ID \|\| ""\), commissionVerificationCutoff, now\)\.all\(\)/);
 });
 
-test("unverified or non-Awin products cannot enter the autonomous draft ranking", () => {
+test("unverified products, inactive partnerships, and mismatched advertisers cannot enter autonomous draft ranking", () => {
   assert.match(selection, /AND LOWER\(a\.name\) LIKE '%awin%'/);
-  assert.match(selection, /AND EXISTS \(SELECT 1 FROM activity_log v/);
-  assert.ok(selection.indexOf("AND EXISTS (SELECT 1 FROM activity_log v") < selection.indexOf(").bind(commissionVerificationCutoff, now).all()"));
+  assert.match(selection, /p\.awin_advertiser_id IS NOT NULL AND p\.awin_feed_product_id IS NOT NULL/);
+  assert.match(selection, /aa\.publisher_id = \? AND aa\.advertiser_id = p\.awin_advertiser_id AND aa\.partnership_status = 'ACTIVE'/);
+  assert.match(selection, /json_extract\(v\.details, '\$\.advertiser_id'\) = p\.awin_advertiser_id/);
+  assert.ok(selection.indexOf("AND EXISTS (SELECT 1 FROM activity_log v") < selection.indexOf(").bind(String(env.AWIN_PUBLISHER_ID || \"\"), commissionVerificationCutoff, now).all()"));
 });
 
 const promotionStart = worker.indexOf("const promotedProducts = await env.DB.prepare(");
@@ -29,11 +31,14 @@ const promotionEnd = worker.indexOf("const campaignDay =", promotionStart);
 assert.ok(promotionStart >= 0 && promotionEnd > promotionStart, "automatic ready promotion query must exist");
 const promotion = worker.slice(promotionStart, promotionEnd);
 
-test("automatic ready promotion uses the same fresh official commission gate", () => {
+test("automatic ready promotion uses the fresh commission, active partnership, and exact advertiser binding", () => {
   assert.match(promotion, /LOWER\(name\) LIKE '%awin%'/);
   assert.match(promotion, /v\.event = 'awin_product_commission_verified'/);
   assert.match(promotion, /json_extract\(v\.details, '\$\.product_id'\) = affiliate_products\.id/);
+  assert.match(promotion, /json_extract\(v\.details, '\$\.advertiser_id'\) = affiliate_products\.awin_advertiser_id/);
   assert.match(promotion, /CAST\(json_extract\(v\.details, '\$\.commission_rate'\) AS REAL\) = affiliate_products\.commission_rate/);
   assert.match(promotion, /v\.created_at >= \? AND v\.created_at <= \?/);
-  assert.match(promotion, /\.bind\(now, commissionVerificationCutoff, now\)\.run\(\)/);
+  assert.match(promotion, /awin_advertiser_id IS NOT NULL AND awin_feed_product_id IS NOT NULL/);
+  assert.match(promotion, /aa\.publisher_id = \? AND aa\.advertiser_id = affiliate_products\.awin_advertiser_id AND aa\.partnership_status = 'ACTIVE'/);
+  assert.match(promotion, /\.bind\(now, String\(env\.AWIN_PUBLISHER_ID \|\| ""\), commissionVerificationCutoff, now\)\.run\(\)/);
 });

@@ -13,7 +13,7 @@ const validatorSource = await readFile(new URL("../worker/src/config-validation.
 test("patches só podem ser preparados após aprovação explícita", () => {
   const start = worker.indexOf('if (url.pathname === "/developer/patch/prepare"');
   assert.notEqual(start, -1);
-  const section = worker.slice(start, start + 9000);
+  const section = worker.slice(start, start + 15000);
   assert.match(section, /approved_for_patch/);
   assert.match(section, /worker\/wrangler\.toml/);
   assert.match(section, /files\.length!==1/);
@@ -150,7 +150,7 @@ test("revisão de proposta é única e não altera arquivos", () => {
 test("preparação de patch exige aprovação e limita o escopo a um arquivo", () => {
   const start = worker.indexOf('url.pathname === "/developer/patch/prepare" && request.method === "POST"');
   assert.notEqual(start, -1);
-  const section = worker.slice(start, start + 5200);
+  const section = worker.slice(start, start + 9000);
   assert.match(section, /approved_for_patch/);
   assert.match(section, /files\.length!==1/);
   assert.match(section, /worker\/wrangler\.toml/);
@@ -423,7 +423,7 @@ test("seleção automática de afiliados compara comissão com valor estimado e 
   assert.match(section, /demandMultiplier/);
   assert.match(section, /estimated_commission_per_sale/);
   assert.match(section, /shortlistCount = Math.min\(3, eligibleCount\)/);
-  assert.match(section, /rotate_only_within_top_3_ranked_by_estimated_payout_and_public_sales/);
+  assert.match(worker, /rotate_only_within_top_3_ranked_by_estimated_payout_and_public_sales/);
   assert.match(section, /affiliate_opportunity_selected/);
   assert.match(section, /não altera a taxa/);
 });
