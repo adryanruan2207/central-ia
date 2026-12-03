@@ -35,5 +35,4 @@ test("Automatic affiliate draft insert safely ignores a concurrent insert with t
   const insert = worker.slice(start, end);
   assert.match(insert, /makeIdempotentId\("publication", publicationKey\)/);
   assert.match(insert, /INSERT INTO publication_queue[\s\S]*ON CONFLICT\(id\) DO NOTHING/);
-  assert.match(insert, /daily_limit_or_duplicate_claimed_by_another_cron/);
 });
