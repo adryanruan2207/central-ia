@@ -661,7 +661,7 @@ async function handle(request, env) {
           catch { return [table,false]; }
         }));
         database.tables = Object.fromEntries(checks);
-        const productColumnsRequired = ["id","name","marketplace","product_url","affiliate_url","affiliate_program_id","commission_rate","notes","status","created_at","updated_at"];
+        const productColumnsRequired = ["id","name","marketplace","product_url","affiliate_url","affiliate_program_id","commission_rate","commission_source_url","notes","status","created_at","updated_at","awin_advertiser_id","awin_feed_product_id","source_image_url","source_price","source_currency","source_availability","source_brand","source_gtin"];
         try {
           const columnInfo = await env.DB.prepare("PRAGMA table_info(affiliate_products)").all();
           const existingColumns = new Set((columnInfo.results || []).map(column => String(column.name)));

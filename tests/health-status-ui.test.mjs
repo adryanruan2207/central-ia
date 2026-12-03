@@ -22,7 +22,7 @@ test("health diagnostics include all Awin feed and commission schema tables", ()
 
 
 test("health diagnostics verify every column required by the affiliate products list", () => {
-  const columns = ["id","name","marketplace","product_url","affiliate_url","affiliate_program_id","commission_rate","notes","status","created_at","updated_at"];
+  const columns = ["id","name","marketplace","product_url","affiliate_url","affiliate_program_id","commission_rate","commission_source_url","notes","status","created_at","updated_at","awin_advertiser_id","awin_feed_product_id","source_image_url","source_price","source_currency","source_availability","source_brand","source_gtin"];
   for (const column of columns) {
     assert.ok(worker.includes('"'+column+'"'), "health endpoint must verify "+column);
   }
