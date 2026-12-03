@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
     paths:
+      - "worker/migrations/0012_commission_source.sql"
       - "worker/migrations/0018_awin_advertisers.sql"
       - "worker/migrations/0019_awin_feed_products.sql"
       - "worker/migrations/0020_awin_commission_groups.sql"
@@ -52,3 +53,25 @@ jobs:
             wrangler d1 execute central-ia-db --remote --file=migrations/0021_awin_affiliate_product_mapping.sql
           fi
           wrangler d1 execute central-ia-db --remote --file=migrations/0022_awin_feed_sync_state.sql
+      - name: Verify required affiliate product columns and Awin tables
+        working-directory: worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          wrangler d1 execute central-ia-db --remote --command "PRAGMA table_info(affiliate_products)" --json >/tmp/affiliate-products-schema.json
+          for column in id name marketplace product_url affiliate_url affiliate_program_id commission_rate commission_source_url notes status created_at updated_at awin_advertiser_id awin_feed_product_id source_image_url source_price source_currency source_availability source_brand source_gtin; do
+            if ! grep -Eq '"name"[[:space:]]*:[[:space:]]*"'"${column}"'"' /tmp/affiliate-products-schema.json; then
+              echo "::error::Coluna obrigatória ausente em affiliate_products: ${column}"
+              cat /tmp/affiliate-products-schema.json
+              exit 1
+            fi
+          done
+          wrangler d1 execute central-ia-db --remote --command "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('awin_advertisers','awin_feed_products','awin_commission_groups','awin_commission_sync_state','awin_feed_sync_state')" --json >/tmp/awin-tables-schema.json
+          for table in awin_advertisers awin_feed_products awin_commission_groups awin_commission_sync_state awin_feed_sync_state; do
+            if ! grep -Eq '"name"[[:space:]]*:[[:space:]]*"'"${table}"'"' /tmp/awin-tables-schema.json; then
+              echo "::error::Tabela obrigatória ausente no D1: ${table}"
+              cat /tmp/awin-tables-schema.json
+              exit 1
+            fi
+          done
+          echo "Schema comercial Awin validado: colunas e tabelas obrigatórias presentes."
