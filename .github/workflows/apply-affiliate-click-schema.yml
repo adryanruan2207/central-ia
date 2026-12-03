@@ -34,37 +34,10 @@ jobs:
         run: wrangler d1 execute central-ia-db --remote --file=migrations/0023_affiliate_click_attribution.sql
       - name: Verify click attribution tables and indexes
         working-directory: worker
-        shell: bash
         run: |
           set -euo pipefail
-          wrangler d1 execute central-ia-db --remote --command "SELECT COUNT(*) AS object_count FROM sqlite_master WHERE type='table' AND name IN ('affiliate_tracking_links','affiliate_click_events')" --json >/tmp/click-tables.json
-          wrangler d1 execute central-ia-db --remote --command "SELECT COUNT(*) AS object_count FROM sqlite_master WHERE type='index' AND name IN ('idx_affiliate_tracking_links_product_platform','idx_affiliate_click_events_link_clicked')" --json >/tmp/click-indexes.json
-          python - <<'PY'
-          import json
-          import sys
-
-          def find_counts(value):
-              if isinstance(value, dict):
-                  for key, nested_value in value.items():
-                      if key in ("object_count", "count", "COUNT(*)"):
-                          yield nested_value
-                  for nested in value.values():
-                      yield from find_counts(nested)
-              elif isinstance(value, list):
-                  for nested in value:
-                      yield from find_counts(nested)
-
-          for filename, label in [
-              ("/tmp/click-tables.json", "affiliate tracking tables"),
-              ("/tmp/click-indexes.json", "affiliate tracking indexes"),
-          ]:
-              with open(filename, encoding="utf-8") as source:
-                  payload = json.load(source)
-              counts = list(find_counts(payload))
-              if not counts or int(counts[0]) != 2:
-                  print(f"::error::{label} verification failed; extracted counts={counts}")
-                  print(json.dumps(payload, ensure_ascii=False))
-                  sys.exit(1)
-              print(f"{label}: {counts[0]}/2 verified")
-          PY
-          echo "Click attribution schema verified."
+          wrangler d1 execute central-ia-db --remote --command "SELECT id, publication_id, product_id, platform FROM affiliate_tracking_links LIMIT 0"
+          wrangler d1 execute central-ia-db --remote --command "SELECT id, tracking_link_id, clicked_at FROM affiliate_click_events LIMIT 0"
+          wrangler d1 execute central-ia-db --remote --command "EXPLAIN QUERY PLAN SELECT id FROM affiliate_tracking_links INDEXED BY idx_affiliate_tracking_links_product_platform WHERE product_id = 'schema-check'"
+          wrangler d1 execute central-ia-db --remote --command "EXPLAIN QUERY PLAN SELECT id FROM affiliate_click_events INDEXED BY idx_affiliate_click_events_link_clicked WHERE tracking_link_id = 'schema-check' ORDER BY clicked_at DESC"
+          echo "Click attribution tables and indexes verified."
