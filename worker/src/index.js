@@ -2702,11 +2702,14 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
       return json({ error: "Informe product_id, advertiser_id e commission_group_id válidos." }, 400);
     }
     const product = await env.DB.prepare(
-      "SELECT p.id, p.affiliate_program_id, a.name AS program_name, a.status AS program_status FROM affiliate_products p LEFT JOIN affiliate_programs a ON a.id = p.affiliate_program_id WHERE p.id = ? LIMIT 1"
+      "SELECT p.id, p.affiliate_program_id, p.awin_advertiser_id, a.name AS program_name, a.status AS program_status FROM affiliate_products p LEFT JOIN affiliate_programs a ON a.id = p.affiliate_program_id WHERE p.id = ? LIMIT 1"
     ).bind(productId).first();
     if (!product) return json({ error: "Produto não encontrado." }, 404);
     if (product.program_status !== "approved" || !/awin/i.test(String(product.program_name || ""))) {
       return json({ error: "O produto precisa estar vinculado a um programa Awin aprovado." }, 409);
+    }
+    if (String(product.awin_advertiser_id || "") !== advertiserId) {
+      return json({ error: "O anunciante informado não corresponde ao anunciante Awin vinculado a este produto. Nenhuma comissão foi alterada." }, 409);
     }
     try {
       const endpoint = new URL("https://api.awin.com/publishers/" + encodeURIComponent(String(env.AWIN_PUBLISHER_ID)) + "/commissiongroups");
