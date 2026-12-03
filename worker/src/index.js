@@ -1880,7 +1880,7 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
           "SELECT id, channel, title, affiliate_url FROM publication_queue WHERE id = ?"
         ).bind(publicationId).first();
         if (!existing || existing.channel !== channel || existing.title !== publicationTitle ||
-            (existing.affiliate_url || null) !== trackingUrl) {
+            ![trackingUrl, item.affiliate_url, trackingLink.destination_url].includes(existing.affiliate_url || null)) {
           return json({ error: "Esta chave de idempotência já foi usada com dados diferentes." }, 409);
         }
         return json({
