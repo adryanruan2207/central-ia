@@ -798,7 +798,7 @@ async function handle(request, env) {
     const transactionId = String(purchase.transaction || "").trim();
     const productId = String(product.id ?? "").trim();
     if (!eventId || eventId.length > 128 || !transactionId || transactionId.length > 128 ||
-        !/^PURCHASE_[A-Z_]+$/.test(eventName) || (productId && !/^\\d{1,20}$/.test(productId))) {
+        !/^PURCHASE_[A-Z_]+$/.test(eventName) || (productId && !/^\d{1,20}$/.test(productId))) {
       return json({ error: "Evento de compra incompleto ou fora do formato esperado." }, 400);
     }
     const origin = purchase.origin && typeof purchase.origin === "object" ? purchase.origin :
