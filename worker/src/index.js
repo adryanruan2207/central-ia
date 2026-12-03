@@ -1,6 +1,7 @@
 import { validateWranglerCandidate } from "./config-validation.js";
 import { handleInstagramOAuthRoute, refreshInstagramTokenIfDue } from "./instagram-oauth.js";
 import { getBrazilianContentDateKey, getNextContentSlot } from "./content-schedule.js";
+import { isRetryableTaskError } from "./task-retry.js";
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
@@ -3920,9 +3921,12 @@ export default {
         await notifyOwner(env, "task-completed:" + task.id, "Tarefa concluída pela CENTRAL IA", task.title + " foi concluída. Abra o painel de tarefas para consultar o resultado e as fontes utilizadas.", "success");
       } catch (error) {
         const message = String(error?.message || "Falha ao processar tarefa").slice(0, 500);
+        const retryPrefix = isRetryableTaskError(error)
+          ? "Não foi possível concluir automaticamente: "
+          : "Falha que exige revisão: ";
         await env.DB.prepare(
           "UPDATE tasks SET status = 'failed', result = ?, updated_at = ? WHERE id = ? AND status = 'processing'"
-        ).bind("Não foi possível concluir automaticamente: " + message, new Date().toISOString(), task.id).run();
+        ).bind(retryPrefix + message, new Date().toISOString(), task.id).run();
         await record(env, "task_failed", task.id + ": " + message);
         await notifyOwner(env, "task-failed:" + task.id, "Uma tarefa automática falhou", task.title + ": " + message, "error");
       }
