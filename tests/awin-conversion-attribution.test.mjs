@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 const worker = readFileSync(new URL("../worker/src/index.js", import.meta.url), "utf8");
 const migration = readFileSync(new URL("../worker/migrations/0024_affiliate_conversion_events.sql", import.meta.url), "utf8");
+const schemaWorkflow = readFileSync(new URL("../.github/workflows/apply-affiliate-click-schema.yml", import.meta.url), "utf8");
 const syncStart = worker.indexOf("async function syncAwinTransactionSnapshot");
 const syncEnd = worker.indexOf("async function runMinuteHealthAudit", syncStart);
 const sync = worker.slice(syncStart, syncEnd);
@@ -30,6 +31,7 @@ test("Awin campaign links use a unique lowercase ClickRef through the official L
   assert.match(campaign, /affiliateDestinationUrl = payload\.url/);
   assert.match(campaign, /ON CONFLICT\(publication_id\) DO NOTHING/);
   assert.match(campaign, /SELECT id, product_id, platform, destination_url FROM affiliate_tracking_links WHERE publication_id/);
+  assert.match(campaign, /\[trackingUrl, item\.affiliate_url, trackingLink\.destination_url\]\.includes/);
 });
 
 test("Awin sync maps only matching 48-character ClickRefs to known tracked campaigns", () => {
@@ -48,6 +50,12 @@ test("conversion reporting separates pending, approved, and paid commission valu
   assert.match(worker, /approved_unpaid_commission/);
   assert.match(worker, /paid_commission/);
   assert.match(worker, /paidToPublisher=true/);
+});
+
+test("D1 schema workflow applies and verifies conversion attribution migration", () => {
+  assert.match(schemaWorkflow, /worker\/migrations\/0024_affiliate_conversion_events\.sql/);
+  assert.match(schemaWorkflow, /--file=migrations\/0024_affiliate_conversion_events\.sql/);
+  assert.match(schemaWorkflow, /SELECT network, transaction_id, clickref/);
 });
 
 test("health audit checks the attributed conversion table", () => {
