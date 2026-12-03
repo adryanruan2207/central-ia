@@ -598,6 +598,13 @@ body.show-chat .intro{display:flex!important}
 <div id="awin-finance-totals" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px"></div>
 <small id="awin-finance-period" style="color:#b8c3e8!important">Os valores só aparecem após conectar a conta Awin. Pendentes não são receita recebida.</small>
 </section>
+<section id="awin-attribution-panel" class="card" style="margin:14px 0;padding:14px;border:1px solid #46598a;background:#192744">
+<h3>📊 Desempenho por produto e campanha — Awin</h3>
+<p id="awin-attribution-status" role="status" aria-live="polite">Carregando cliques e conversões atribuídas…</p>
+<div id="awin-attribution-totals" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px"></div>
+<div id="awin-attribution-rows" style="display:grid;gap:8px;margin-top:12px"></div>
+<small id="awin-attribution-note" style="color:#b8c3e8!important">Os cliques são contados pelo redirecionador da CENTRAL IA. Vendas e comissões só aparecem quando a Awin devolve o ClickRef correspondente; valores são separados por moeda.</small>
+</section>
 <section id="hotmart-finance-panel" class="card" style="margin:14px 0;padding:14px;border:1px solid #46598a;background:#192744">
 <h3>💰 Vendas e comissões — Hotmart</h3>
 <p id="hotmart-finance-status" role="status" aria-live="polite">Consultando resumo de vendas…</p>
@@ -1367,6 +1374,80 @@ async function loadAwinFinanceSummary(){
   period.textContent='Período: '+data.period.start_date+' até '+data.period.end_date+' UTC. *“Marcada como paga” é o status informado pela Awin e não comprova crédito bancário ou saque. A CENTRAL IA ainda não tem confirmação bancária. '+data.accounting_note;
  }catch(error){status.textContent='Não foi possível consultar o resumo Awin agora.';}
 }
+async function loadAwinCampaignAttribution(){
+ const status=document.getElementById('awin-attribution-status');
+ const totals=document.getElementById('awin-attribution-totals');
+ const rowsEl=document.getElementById('awin-attribution-rows');
+ const note=document.getElementById('awin-attribution-note');
+ if(!status||!totals||!rowsEl||!note||!sessionToken)return;
+ try{
+  const base='https://central-ia-worker.adryanruan2207.workers.dev';
+  const headers={'Authorization':'Bearer '+sessionToken,'Cache-Control':'no-cache'};
+  const [clickResponse,conversionResponse]=await Promise.all([
+   fetchJsonWithRetry(base+'/affiliates/tracking/summary?limit=200',{headers},2),
+   fetchJsonWithRetry(base+'/affiliates/tracking/conversions?limit=200',{headers},2)
+  ]);
+  const clickRows=Array.isArray(clickResponse.data.tracking)?clickResponse.data.tracking:[];
+  const conversionRows=Array.isArray(conversionResponse.data.conversions)?conversionResponse.data.conversions:[];
+  const conversionByPublication=new Map();
+  for(const item of conversionRows){
+   const key=String(item.publication_id||'');
+   if(!key)continue;
+   const group=conversionByPublication.get(key)||[];
+   group.push(item);conversionByPublication.set(key,group);
+  }
+  const totalClicks=clickRows.reduce((sum,item)=>sum+Math.max(0,Number(item.clicks)||0),0);
+  const totalTransactions=conversionRows.reduce((sum,item)=>sum+Math.max(0,Number(item.transactions)||0),0);
+  const totalApproved=conversionRows.reduce((sum,item)=>sum+Math.max(0,Number(item.approved_sales)||0),0);
+  totals.replaceChildren();rowsEl.replaceChildren();
+  const addTile=(label,value)=>{
+   const tile=document.createElement('div');tile.style.cssText='padding:10px;border:1px solid #46598a;border-radius:10px;background:#17213b';
+   const caption=document.createElement('div');caption.style.cssText='font-size:.76rem;color:#c2cce8!important';caption.textContent=label;
+   const amount=document.createElement('strong');amount.style.cssText='display:block;margin-top:5px;color:#fff!important';amount.textContent=value;
+   tile.append(caption,amount);totals.append(tile);
+  };
+  addTile('Cliques rastreados',totalClicks.toLocaleString('pt-BR'));
+  addTile('Transações atribuídas',totalTransactions.toLocaleString('pt-BR'));
+  addTile('Vendas aprovadas',totalApproved.toLocaleString('pt-BR'));
+  const paidByCurrency=new Map();
+  for(const item of conversionRows){
+   const currency=String(item.currency||'').slice(0,8);
+   if(!currency)continue;
+   paidByCurrency.set(currency,(paidByCurrency.get(currency)||0)+Number(item.paid_commission||0));
+  }
+  for(const [currency,amount] of paidByCurrency){
+   addTile('Comissão paga • '+currency,amount.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})+' '+currency);
+  }
+  if(!clickRows.length){
+   status.textContent='Ainda não há cliques registrados em campanhas Awin pela CENTRAL IA.';
+   note.textContent='Quando campanhas com links rastreáveis receberem cliques, os resultados aparecerão aqui. Transações antigas sem ClickRef não serão atribuídas retroativamente.';
+   return;
+  }
+  for(const item of clickRows){
+   const matches=conversionByPublication.get(String(item.publication_id||''))||[];
+   const groups=matches.length?matches:[null];
+   for(const conversion of groups){
+    const card=document.createElement('div');card.style.cssText='padding:11px;border:1px solid #46598a;border-radius:10px;background:#17213b';
+    const title=document.createElement('strong');title.textContent=String(item.product_name||item.product_id||'Produto sem nome');
+    const details=document.createElement('div');details.style.cssText='font-size:.82rem;color:#c2cce8!important;margin-top:5px';
+    const platform=String(item.platform||'').replace('_',' ');
+    const clicks=Math.max(0,Number(item.clicks)||0);
+    const currency=conversion?String(conversion.currency||''):'';
+    const transactions=conversion?Math.max(0,Number(conversion.transactions)||0):0;
+    const approved=conversion?Math.max(0,Number(conversion.approved_sales)||0):0;
+    const pending=conversion?Math.max(0,Number(conversion.pending_sales)||0):0;
+    const paid=conversion?Number(conversion.paid_commission||0):0;
+    details.textContent=platform+' • '+clicks.toLocaleString('pt-BR')+' cliques • '+transactions.toLocaleString('pt-BR')+' transações'+(conversion?' • '+approved+' aprovadas • '+pending+' pendentes • comissão paga: '+paid.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})+' '+currency:' • nenhuma venda atribuída ainda');
+    card.append(title,details);rowsEl.append(card);
+   }
+  }
+  status.textContent='Campanhas rastreadas: '+clickRows.length+' • transações Awin atribuídas: '+totalTransactions+'.';
+  note.textContent='Atribuição feita pelo ClickRef único de cada campanha. Pendentes não são receita aprovada; comissões pagas refletem paidToPublisher=true informado pela Awin, não confirmação bancária. Moedas não são somadas entre si.';
+ }catch(error){
+  status.textContent='Não foi possível carregar o desempenho atribuído agora.';
+  note.textContent='Os totais gerais da Awin continuam no painel acima. O histórico por campanha será atualizado quando a consulta estiver disponível.';
+ }
+}
 async function loadHotmartFinanceSummary(){
   const status=document.getElementById('hotmart-finance-status');
   const totals=document.getElementById('hotmart-finance-totals');
@@ -1421,7 +1502,7 @@ async function refreshAutomaticPanels(){
  if(!sessionToken||document.hidden||autoRefreshBusy)return;
  autoRefreshBusy=true;
  try{
-  await Promise.allSettled([loadAutomationStatus(),loadAwinFinanceSummary(),loadHotmartFinanceSummary(),loadTasks(),loadCampaignMetrics(),loadGlobalAffiliatePrograms(),loadPublications(),loadAffiliateProducts()]);
+  await Promise.allSettled([loadAutomationStatus(),loadAwinFinanceSummary(),loadAwinCampaignAttribution(),loadHotmartFinanceSummary(),loadTasks(),loadCampaignMetrics(),loadGlobalAffiliatePrograms(),loadPublications(),loadAffiliateProducts()]);
  }finally{autoRefreshBusy=false;}
 }
 checkPublicWorkerHealth();
