@@ -658,7 +658,7 @@ async function handle(request, env) {
       try {
         await env.DB.prepare("SELECT 1 AS ok").first();
         database.ok = true;
-        const requiredTables = ["tasks","activity_log","affiliate_products","supplier_leads","affiliate_programs","publication_queue","chat_messages","notifications","system_health_checks","commerce_accounts","advertiser_leads","awin_advertisers","awin_feed_products","awin_commission_groups","awin_commission_sync_state","awin_feed_sync_state"];
+        const requiredTables = ["tasks","activity_log","affiliate_products","supplier_leads","affiliate_programs","publication_queue","chat_messages","notifications","system_health_checks","commerce_accounts","advertiser_leads","awin_advertisers","awin_feed_products","awin_commission_groups","awin_commission_sync_state","awin_feed_sync_state","affiliate_tracking_links","affiliate_click_events"];
         const checks = await Promise.all(requiredTables.map(async table => {
           try { await env.DB.prepare("SELECT 1 FROM " + table + " LIMIT 1").first(); return [table,true]; }
           catch { return [table,false]; }
@@ -731,12 +731,54 @@ async function handle(request, env) {
     const token = await signSession({sub:"owner",exp:expiresAt}, env.SESSION_SECRET);
     return json({ token, expires_at: expiresAt });
   }
+  if (url.pathname.startsWith("/r/") && request.method === "GET") {
+    const trackingId = url.pathname.slice(3);
+    if (!/^[a-f0-9]{48}$/.test(trackingId)) return json({ error: "Link de rastreamento inválido." }, 404);
+    if (!env.DB) return json({ error: "Rastreamento temporariamente indisponível." }, 503);
+    const link = await env.DB.prepare(
+      "SELECT id, destination_url FROM affiliate_tracking_links WHERE id = ? LIMIT 1"
+    ).bind(trackingId).first();
+    if (!link) return json({ error: "Link de rastreamento não encontrado." }, 404);
+    let destination;
+    try {
+      destination = new URL(link.destination_url);
+      if (destination.protocol !== "https:") throw new Error("HTTPS obrigatório");
+    } catch {
+      return json({ error: "Destino do link inválido; redirecionamento bloqueado." }, 502);
+    }
+    await env.DB.prepare(
+      "INSERT INTO affiliate_click_events (id, tracking_link_id, clicked_at) VALUES (?, ?, ?)"
+    ).bind(crypto.randomUUID(), trackingId, new Date().toISOString()).run();
+    return new Response(null, { status: 302, headers: {
+      "Location": destination.toString(),
+      "Cache-Control": "no-store",
+      "Referrer-Policy": "no-referrer"
+    }});
+  }
+
   const auth = request.headers.get("Authorization") || "";
   const bearer = auth.startsWith("Bearer ") ? auth.slice(7) : "";
   const isApiToken = Boolean(env.API_TOKEN && bearer === env.API_TOKEN);
   const isSession = await validSession(bearer, env.SESSION_SECRET);
   if (!isApiToken && !isSession) return json({ error: "Sessão expirada ou não autorizada" }, 401);
   if (!env.DB) return json({ error: "Banco D1 ainda não configurado" }, 503);
+
+  if (url.pathname === "/affiliates/tracking/summary" && request.method === "GET") {
+    const requested = Number(url.searchParams.get("limit") || 100);
+    const limit = Number.isInteger(requested) ? Math.max(1, Math.min(requested, 200)) : 100;
+    const rows = await env.DB.prepare(
+      "SELECT l.product_id, p.name AS product_name, l.platform, l.publication_id, COUNT(e.id) AS clicks, MAX(e.clicked_at) AS last_click_at " +
+      "FROM affiliate_tracking_links l LEFT JOIN affiliate_click_events e ON e.tracking_link_id = l.id " +
+      "LEFT JOIN affiliate_products p ON p.id = l.product_id " +
+      "GROUP BY l.id, l.product_id, p.name, l.platform, l.publication_id " +
+      "ORDER BY clicks DESC, last_click_at DESC LIMIT ?"
+    ).bind(limit).all();
+    return json({
+      tracking: rows.results || [],
+      measurement: "cliques registrados nos redirecionamentos da CENTRAL IA",
+      limitations: ["Cliques não equivalem a visitantes únicos.", "Vendas e comissões dependem de confirmação da rede de afiliados."]
+    });
+  }
 
   if (url.pathname === "/chat/history" && request.method === "GET") {
     const requested = Number(url.searchParams.get("limit") || 100);
@@ -1720,7 +1762,18 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
       const kit = typeof generated?.response === "string" ? generated.response.trim() : "";
       if (!kit) return json({ error: "Não foi possível gerar o kit agora. Tente novamente." }, 502);
       const createdAt = new Date().toISOString();
-      const publicationContent = (kit + "\n\nPUBLICIDADE / LINK COMISSIONADO: este conteúdo pode gerar comissão.\nLink de afiliado cadastrado: " + item.affiliate_url).slice(0, 10000);
+      const candidateTrackingId = Array.from(crypto.getRandomValues(new Uint8Array(24)), byte => byte.toString(16).padStart(2, "0")).join("");
+      await env.DB.prepare(
+        "INSERT INTO affiliate_tracking_links (id, publication_id, product_id, platform, destination_url, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(publication_id) DO NOTHING"
+      ).bind(candidateTrackingId, publicationId, item.id, platform, item.affiliate_url, createdAt).run();
+      const trackingLink = await env.DB.prepare(
+        "SELECT id, product_id, platform FROM affiliate_tracking_links WHERE publication_id = ? LIMIT 1"
+      ).bind(publicationId).first();
+      if (!trackingLink || trackingLink.product_id !== item.id || trackingLink.platform !== platform) {
+        return json({ error: "Conflito ao preparar o rastreamento desta campanha." }, 409);
+      }
+      const trackingUrl = new URL("/r/" + trackingLink.id, url.origin).toString();
+      const publicationContent = (kit + "\n\nPUBLICIDADE / LINK COMISSIONADO: este conteúdo pode gerar comissão.\nLink rastreável de afiliado: " + trackingUrl).slice(0, 10000);
       const inserted = await env.DB.prepare(
         "INSERT INTO publication_queue(id, channel, title, content, affiliate_url, scheduled_at, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, NULL, 'draft', ?, ?) ON CONFLICT(id) DO NOTHING"
       ).bind(publicationId, channel, publicationTitle, publicationContent, item.affiliate_url, createdAt, createdAt).run();
@@ -1735,7 +1788,8 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
         return json({
           kit_id: kitId, publication_draft_id: existing.id, product_id: item.id, product: item.name,
           platform, variation_index: variationIndex, creative_angle: creativeAngle,
-          affiliate_url: item.affiliate_url, created_at: null, status: "draft_ready_for_automation",
+          affiliate_url: item.affiliate_url, tracking_url: new URL("/r/" + trackingLink.id, url.origin).toString(),
+          created_at: null, status: "draft_ready_for_automation",
           duplicate: true, notice: "Campanha já registrada; rascunho existente preservado. Nenhuma publicação externa foi feita."
         }, 200);
       }
@@ -1746,7 +1800,7 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
       await record(env, "publication_draft_created", JSON.stringify({ id: publicationId, channel, status: "draft", source: "affiliate_campaign_kit", product_id: item.id }));
       return json({
         kit_id: kitId, publication_draft_id: publicationId, product_id: item.id, product: item.name, platform, variation_index: variationIndex, creative_angle: creativeAngle, kit,
-        affiliate_url: item.affiliate_url, created_at: createdAt,
+        affiliate_url: item.affiliate_url, tracking_url: trackingUrl, created_at: createdAt,
         status: "draft_ready_for_automation",
         notice: "Kit criado automaticamente e salvo como rascunho. A CENTRAL IA não publicou nada externamente: seguirá o fluxo automático assim que as integrações oficiais estiverem autorizadas."
       });
