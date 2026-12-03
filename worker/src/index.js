@@ -2755,6 +2755,10 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
     if (!env.AWIN_API_TOKEN || !/^\d+$/.test(String(env.AWIN_PUBLISHER_ID || ""))) return json({ error: "Conexão Awin ainda não configurada." }, 503);
     const advertiserId = url.searchParams.get("advertiser_id") || "";
     if (!/^\d+$/.test(advertiserId)) return json({ error: "advertiser_id numérico é obrigatório." }, 400);
+    if (!env.DB) return json({ error: "Banco D1 ainda não configurado." }, 503);
+    const activePartnership = await env.DB.prepare("SELECT advertiser_id FROM awin_advertisers WHERE publisher_id = ? AND advertiser_id = ? AND partnership_status = 'ACTIVE' LIMIT 1")
+      .bind(String(env.AWIN_PUBLISHER_ID), advertiserId).first();
+    if (!activePartnership) return json({ error: "Geração de link bloqueada: anunciante sem parceria ACTIVE confirmada no cache Awin." }, 409);
     try {
       const endpoint = new URL("https://api.awin.com/publishers/" + encodeURIComponent(String(env.AWIN_PUBLISHER_ID)) + "/commissiongroups");
       endpoint.searchParams.set("advertiserId", advertiserId);
