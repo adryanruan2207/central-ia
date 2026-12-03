@@ -22,3 +22,5 @@ CREATE INDEX IF NOT EXISTS idx_affiliate_click_events_link_clicked
 ON affiliate_click_events(tracking_link_id, clicked_at DESC);
 
 -- Verification workflow uses structured D1 query counts.
+
+-- Re-run D1 verification after supporting Wrangler result field variants.
