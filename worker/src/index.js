@@ -1,7 +1,7 @@
 import { validateWranglerCandidate } from "./config-validation.js";
 import { handleInstagramOAuthRoute, refreshInstagramTokenIfDue } from "./instagram-oauth.js";
 import { getBrazilianContentDateKey, getNextContentSlot } from "./content-schedule.js";
-import { isRetryableTaskError } from "./task-retry.js";
+import { isRetryableTaskError, shouldRetryTask } from "./task-retry.js";
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
@@ -3859,12 +3859,12 @@ export default {
 
       // Processa no máximo uma tarefa segura por ciclo para controlar custos e carga.
       const task = await env.DB.prepare(
-        "SELECT id, title, task_type FROM tasks WHERE status = 'queued' AND requires_approval = 0 ORDER BY created_at ASC LIMIT 1"
+        "SELECT id, title, task_type, attempts FROM tasks WHERE status = 'queued' AND requires_approval = 0 ORDER BY created_at ASC LIMIT 1"
       ).first();
       if (!task) return;
 
       const claimed = await env.DB.prepare(
-        "UPDATE tasks SET status = 'processing', updated_at = ? WHERE id = ? AND status = 'queued' AND requires_approval = 0"
+        "UPDATE tasks SET status = 'processing', attempts = attempts + 1, updated_at = ? WHERE id = ? AND status = 'queued' AND requires_approval = 0"
       ).bind(now, task.id).run();
       if (!claimed.meta || claimed.meta.changes !== 1) return;
 
@@ -3921,14 +3921,25 @@ export default {
         await notifyOwner(env, "task-completed:" + task.id, "Tarefa concluída pela CENTRAL IA", task.title + " foi concluída. Abra o painel de tarefas para consultar o resultado e as fontes utilizadas.", "success");
       } catch (error) {
         const message = String(error?.message || "Falha ao processar tarefa").slice(0, 500);
-        const retryPrefix = isRetryableTaskError(error)
-          ? "Não foi possível concluir automaticamente: "
-          : "Falha que exige revisão: ";
+        const attemptsUsed = Number(task.attempts || 0) + 1;
+        const retry = shouldRetryTask(error, attemptsUsed, 3);
+        const nextStatus = retry ? "queued" : "failed";
+        const failurePrefix = retry
+          ? "Falha temporária; nova tentativa automática agendada (" + attemptsUsed + "/3): "
+          : (isRetryableTaskError(error) && attemptsUsed >= 3
+            ? "Limite de 3 tentativas atingido; revisão necessária: "
+            : "Falha que exige revisão: ");
         await env.DB.prepare(
-          "UPDATE tasks SET status = 'failed', result = ?, updated_at = ? WHERE id = ? AND status = 'processing'"
-        ).bind(retryPrefix + message, new Date().toISOString(), task.id).run();
-        await record(env, "task_failed", task.id + ": " + message);
-        await notifyOwner(env, "task-failed:" + task.id, "Uma tarefa automática falhou", task.title + ": " + message, "error");
+          "UPDATE tasks SET status = ?, result = ?, updated_at = ? WHERE id = ? AND status = 'processing'"
+        ).bind(nextStatus, failurePrefix + message, new Date().toISOString(), task.id).run();
+        await record(env, retry ? "task_retry_scheduled" : "task_failed", task.id + ": tentativa " + attemptsUsed + "/3: " + message);
+        await notifyOwner(
+          env,
+          (retry ? "task-retry:" : "task-failed:") + task.id + ":" + attemptsUsed,
+          retry ? "Nova tentativa automática agendada" : "Uma tarefa automática falhou",
+          task.title + ": " + failurePrefix + message,
+          retry ? "warning" : "error"
+        );
       }
     })());
   }
