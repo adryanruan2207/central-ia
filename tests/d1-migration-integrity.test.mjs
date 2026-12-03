@@ -79,7 +79,7 @@ test("affiliate content is drafted only from approved programs and verified comm
 test("task claiming is atomic and excludes tasks requiring human approval", () => {
   const worker = fs.readFileSync(workerPath, "utf8");
   assert.match(worker, /SELECT id, title, task_type, attempts FROM tasks WHERE status = 'queued' AND requires_approval = 0 ORDER BY created_at ASC LIMIT 1/);
-  assert.match(worker, /UPDATE tasks SET status = 'processing', attempts = attempts \\+ 1, updated_at = \\? WHERE id = \\? AND status = 'queued' AND requires_approval = 0/);
+  assert.match(worker, /UPDATE tasks SET status = 'processing', attempts = attempts \+ 1, updated_at = \? WHERE id = \? AND status = 'queued' AND requires_approval = 0/);
   assert.match(worker, /claimed\.meta\.changes !== 1/, "a task is processed only when this invocation wins the atomic claim");
   assert.match(worker, /UPDATE tasks SET status = 'needs_review', updated_at = \? WHERE status = 'queued' AND requires_approval = 1/);
 });
