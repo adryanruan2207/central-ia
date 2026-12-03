@@ -2795,6 +2795,10 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
     const campaign = typeof body.campaign === "string" ? body.campaign.trim().slice(0, 100) : "";
     const clickref = typeof body.clickref === "string" ? body.clickref.trim().slice(0, 100) : "";
     if (!/^\d+$/.test(advertiserId)) return json({ error: "advertiser_id numérico é obrigatório." }, 400);
+    if (!env.DB) return json({ error: "Banco D1 ainda não configurado." }, 503);
+    const activePartnership = await env.DB.prepare("SELECT advertiser_id FROM awin_advertisers WHERE publisher_id = ? AND advertiser_id = ? AND partnership_status = 'ACTIVE' LIMIT 1")
+      .bind(String(env.AWIN_PUBLISHER_ID), advertiserId).first();
+    if (!activePartnership) return json({ error: "Geração de link bloqueada: anunciante sem parceria ACTIVE confirmada no cache Awin." }, 409);
     try { const parsed = new URL(destinationUrl); if (parsed.protocol !== "https:") throw new Error("HTTPS obrigatório"); }
     catch { return json({ error: "destination_url deve ser uma URL HTTPS válida." }, 400); }
     try {
