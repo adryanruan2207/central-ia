@@ -16,7 +16,7 @@ test("Hotmart finance panel loads through authenticated read-only API during ref
   assert.match(html, /integrations\/hotmart\/sales-summary/);
   assert.match(html, /'Authorization':'Bearer '\+sessionToken/);
   assert.match(html, /loadHotmartFinanceSummary\(\)/);
-  assert.match(html, /loadAwinFinanceSummary\(\),loadHotmartFinanceSummary\(\)/);
+  assert.match(html, /loadAwinFinanceSummary\(\),loadAwinCampaignAttribution\(\),loadHotmartFinanceSummary\(\)/);
 });
 
 test("Hotmart dashboard separates currency totals and avoids implying bank deposits", () => {
