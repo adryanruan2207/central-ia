@@ -36,6 +36,12 @@ jobs:
       - name: Apply idempotent Awin schema without scanning D1 rows
         working-directory: worker
         run: |
+          wrangler d1 execute central-ia-db --remote --command "PRAGMA table_info(affiliate_products)" --json >/tmp/affiliate-product-columns.json
+          if grep -q "commission_source_url" /tmp/affiliate-product-columns.json; then
+            echo "Migration 0012 já aplicada; pulando novamente o ALTER TABLE."
+          else
+            wrangler d1 execute central-ia-db --remote --file=migrations/0012_commission_source.sql
+          fi
           wrangler d1 execute central-ia-db --remote --file=migrations/0018_awin_advertisers.sql
           wrangler d1 execute central-ia-db --remote --file=migrations/0019_awin_feed_products.sql
           wrangler d1 execute central-ia-db --remote --file=migrations/0020_awin_commission_groups.sql
