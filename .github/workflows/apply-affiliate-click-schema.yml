@@ -45,8 +45,9 @@ jobs:
 
           def find_counts(value):
               if isinstance(value, dict):
-                  if "object_count" in value:
-                      yield value["object_count"]
+                  for key, nested_value in value.items():
+                      if key in ("object_count", "count", "COUNT(*)"):
+                          yield nested_value
                   for nested in value.values():
                       yield from find_counts(nested)
               elif isinstance(value, list):
@@ -61,7 +62,7 @@ jobs:
                   payload = json.load(source)
               counts = list(find_counts(payload))
               if not counts or int(counts[0]) != 2:
-                  print(f"::error::{label} verification failed")
+                  print(f"::error::{label} verification failed; extracted counts={counts}")
                   print(json.dumps(payload, ensure_ascii=False))
                   sys.exit(1)
               print(f"{label}: {counts[0]}/2 verified")
