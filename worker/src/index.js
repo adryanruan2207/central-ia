@@ -3724,7 +3724,7 @@ export default {
         await record(env, "autonomous_plan_created", JSON.stringify({ id: autonomousId, title: autonomousTitle }));
       }
 
-      // Produção autônoma de até 3 rascunhos por dia (um por canal).
+      // Produção autônoma de até 9 rascunhos por dia (3 por canal).
       // Cada execução cria no máximo um rascunho para distribuir carga e evitar picos de IA.
       // A fila permanece em draft: nenhuma API social é chamada nesta etapa.
       // Só libera automaticamente produtos Awin com taxa e produto confirmados recentemente pela API oficial.
@@ -3739,10 +3739,10 @@ export default {
       const campaignDay = now.slice(0, 10);
       const campaignPrefix = "CENTRAL IA AUTO • " + campaignDay + " •";
       const campaignCountRow = await env.DB.prepare(
-        "SELECT id FROM publication_queue WHERE title LIKE ? LIMIT 3"
+        "SELECT id FROM publication_queue WHERE title LIKE ? LIMIT 9"
       ).bind(campaignPrefix + "%").all();
       const campaignDraftsToday = (campaignCountRow.results || []).length;
-      if (campaignDraftsToday < 3 && env.AI) {
+      if (campaignDraftsToday < 9 && env.AI) {
         try {
           const commissionVerificationCutoff = new Date(Date.parse(now) - 7 * 24 * 60 * 60 * 1000).toISOString();
           const eligibleRows = await env.DB.prepare(
@@ -3782,7 +3782,7 @@ export default {
           );
           const eligibleCount = rankedProducts.length;
           if (eligibleCount > 0) {
-            // Distribui três vídeos por dia: um para cada canal selecionado.
+            // Distribui nove vídeos por dia: três para cada um dos três canais selecionados.
             // A comissão vem da regra oficial cadastrada; a IA escolhe a melhor oportunidade, não altera a taxa.
             const shortlistCount = Math.min(3, eligibleCount);
             const selectedRank = campaignDraftsToday % shortlistCount;
@@ -3807,7 +3807,7 @@ export default {
               { id: "youtube_shorts", channel: "youtube", label: "YouTube Shorts" }
             ];
             const platform = platforms[campaignDraftsToday % 3];
-            const variationIndex = campaignDraftsToday + 1;
+            const variationIndex = Math.floor(campaignDraftsToday / 3) + 1;
             const angles = ["demonstração prática", "problema e solução", "comparação e objeções"];
             const angle = angles[variationIndex - 1];
             const publicationTitle = (campaignPrefix + " " + platform.id + " • vídeo " + variationIndex).slice(0, 180);
@@ -3831,7 +3831,7 @@ export default {
               const createdAt = new Date().toISOString();
               const content = (kit + "\n\nPUBLICIDADE / LINK COMISSIONADO: este conteúdo pode gerar comissão.\nLink afiliado cadastrado: " + product.affiliate_url).slice(0, 10000);
               const insertedDraft = await env.DB.prepare(
-                "INSERT INTO publication_queue(id, channel, title, content, affiliate_url, scheduled_at, status, created_at, updated_at) SELECT ?, ?, ?, ?, ?, NULL, 'draft', ?, ? WHERE (SELECT COUNT(*) FROM (SELECT id FROM publication_queue WHERE title LIKE ? LIMIT 3)) < 3 AND NOT EXISTS (SELECT 1 FROM publication_queue WHERE title = ?)"
+                "INSERT INTO publication_queue(id, channel, title, content, affiliate_url, scheduled_at, status, created_at, updated_at) SELECT ?, ?, ?, ?, ?, NULL, 'draft', ?, ? WHERE (SELECT COUNT(*) FROM (SELECT id FROM publication_queue WHERE title LIKE ? LIMIT 9)) < 3 AND NOT EXISTS (SELECT 1 FROM publication_queue WHERE title = ?)"
               ).bind(publicationId, platform.channel, publicationTitle, content, product.affiliate_url, createdAt, createdAt, campaignPrefix + "%", publicationTitle).run();
               if (Number(insertedDraft?.meta?.changes || 0) === 1) {
                 await record(env, "autonomous_affiliate_draft_created", JSON.stringify({
@@ -3846,7 +3846,7 @@ export default {
               }
             }
           } else {
-            await notifyOwner(env, "affiliate-auto:no-eligible-product:" + campaignDay, "Campanhas automáticas aguardando produto aprovado", "A CENTRAL IA está pronta para gerar até 3 vídeos por dia, mas ainda não encontrou produto com link afiliado HTTPS, programa aprovado e comissão cadastrada. Nenhum conteúdo promocional foi criado.", "warning");
+            await notifyOwner(env, "affiliate-auto:no-eligible-product:" + campaignDay, "Campanhas automáticas aguardando produto aprovado", "A CENTRAL IA está pronta para gerar até 9 vídeos por dia, mas ainda não encontrou produto com link afiliado HTTPS, programa aprovado e comissão cadastrada. Nenhum conteúdo promocional foi criado.", "warning");
           }
         } catch (error) {
           await record(env, "autonomous_affiliate_draft_failed", String(error?.message || "Falha ao gerar rascunho automático").slice(0, 300));
