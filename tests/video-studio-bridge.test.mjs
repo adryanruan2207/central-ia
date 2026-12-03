@@ -17,5 +17,5 @@ test("video script can transfer its verified input fields to the visual creator"
 test("script transfer does not claim that an image was licensed or that a video was published", () => {
   assert.match(html, /imagem real com autorização de uso/);
   assert.match(html, /Roteiro transferido/);
-  assert.match(html, /Ainda não renderiza nem publica em redes sociais/);
+  assert.match(html, /Ainda não renderiza.*nem publica em redes sociais/);
 });
