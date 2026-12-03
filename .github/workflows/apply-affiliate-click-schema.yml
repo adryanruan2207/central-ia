@@ -49,6 +49,6 @@ jobs:
           wrangler d1 execute central-ia-db --remote --command "EXPLAIN QUERY PLAN SELECT transaction_id FROM affiliate_conversion_events INDEXED BY idx_affiliate_conversion_product_platform WHERE product_id = 'schema-check' AND platform = 'instagram' AND commission_status = 'approved'"
           wrangler d1 execute central-ia-db --remote --command "EXPLAIN QUERY PLAN SELECT transaction_id FROM affiliate_conversion_events INDEXED BY idx_affiliate_conversion_clickref WHERE clickref = 'schema-check'"
           wrangler d1 execute central-ia-db --remote --command "SELECT event_id, transaction_id, event_name, product_id, origin_sck, origin_src, origin_xcode FROM hotmart_webhook_events LIMIT 0"
-          wrangler d1 execute central-ia-db --remote --command "EXPLAIN QUERY PLAN SELECT event_id FROM hotmart_webhook_events INDEXED BY idx_hotmart_webhook_transaction WHERE transaction_id = schema-check ORDER BY received_at DESC"
-          wrangler d1 execute central-ia-db --remote --command "EXPLAIN QUERY PLAN SELECT event_id FROM hotmart_webhook_events INDEXED BY idx_hotmart_webhook_origin_sck WHERE origin_sck = schema-check"
+          wrangler d1 execute central-ia-db --remote --command "EXPLAIN QUERY PLAN SELECT event_id FROM hotmart_webhook_events INDEXED BY idx_hotmart_webhook_transaction WHERE transaction_id = 'schema-check' ORDER BY received_at DESC"
+          wrangler d1 execute central-ia-db --remote --command "EXPLAIN QUERY PLAN SELECT event_id FROM hotmart_webhook_events INDEXED BY idx_hotmart_webhook_origin_sck WHERE origin_sck = 'schema-check'"
           echo "Awin and Hotmart attribution tables and indexes verified."
