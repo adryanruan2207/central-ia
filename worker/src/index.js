@@ -445,14 +445,51 @@ async function syncAwinTransactionSnapshot(env, nowIso) {
     const paid = item.paidToPublisher === true;
     const commission = Number(item.commissionAmount?.amount ?? item.commissionAmount ?? 0);
     const currency = String(item.commissionAmount?.currency || item.saleAmount?.currency || "UNKNOWN").slice(0, 8);
-    const state = { id, status, paid_to_publisher: paid, commission_amount: Number.isFinite(commission) ? commission : null, currency };
+    const clickref = String(item.clickRefs?.clickRef ?? item.clickRef ?? "").trim().slice(0, 50);
+    const state = { id, status, paid_to_publisher: paid, commission_amount: Number.isFinite(commission) ? commission : null, currency, clickref: clickref || null };
     transactionStates.push(state);
     const previous = previousStates[id];
     if (previous && previous.paid_to_publisher !== true && paid) {
       newlyPaid.push({ id, amount: state.commission_amount, currency });
     }
   }
-  const snapshot = { source: "Awin Publisher API", publisher_id: String(env.AWIN_PUBLISHER_ID), period: { start_date: fmt(start), end_date: fmt(end), timezone: "UTC", date_types: ["transaction", "validation", "amendment"] }, transaction_count: payload.length, totals_by_currency: totals, transaction_states: transactionStates, synced_at: nowIso, accounting_note: "Pendentes não são receita confirmada. Aprovadas só contam como pagas quando paidToPublisher=true. Valores não são convertidos entre moedas." };
+  const conversionStatements = [];
+  let mappedConversionCount = 0;
+  for (const item of payload) {
+    const transactionId = String(item.id ?? "");
+    if (!/^\d+$/.test(transactionId)) continue;
+    const clickref = String(item.clickRefs?.clickRef ?? item.clickRef ?? "").trim().slice(0, 50);
+    if (!/^[a-f0-9]{48}$/.test(clickref)) continue;
+    const trackingLink = await env.DB.prepare(
+      "SELECT id, product_id, publication_id, platform FROM affiliate_tracking_links WHERE id = ? LIMIT 1"
+    ).bind(clickref).first();
+    if (!trackingLink) continue;
+    const commissionStatus = String(item.commissionStatus || "unknown").toLowerCase().slice(0, 24);
+    const saleValue = Number(item.saleAmount?.amount ?? item.saleAmount);
+    const commissionValue = Number(item.commissionAmount?.amount ?? item.commissionAmount);
+    const saleCurrency = String(item.saleAmount?.currency || item.commissionAmount?.currency || "").slice(0, 8) || null;
+    const commissionCurrency = String(item.commissionAmount?.currency || item.saleAmount?.currency || "").slice(0, 8) || null;
+    const advertiserId = String(item.advertiserId ?? "");
+    conversionStatements.push(env.DB.prepare(
+      "INSERT INTO affiliate_conversion_events (network, transaction_id, clickref, tracking_link_id, product_id, publication_id, platform, advertiser_id, commission_status, sale_amount, sale_currency, commission_amount, commission_currency, paid_to_publisher, transaction_at, validation_at, synced_at) " +
+      "VALUES ('awin', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+      "ON CONFLICT(network, transaction_id) DO UPDATE SET clickref=excluded.clickref, tracking_link_id=excluded.tracking_link_id, product_id=excluded.product_id, publication_id=excluded.publication_id, platform=excluded.platform, advertiser_id=excluded.advertiser_id, commission_status=excluded.commission_status, sale_amount=excluded.sale_amount, sale_currency=excluded.sale_currency, commission_amount=excluded.commission_amount, commission_currency=excluded.commission_currency, paid_to_publisher=excluded.paid_to_publisher, transaction_at=excluded.transaction_at, validation_at=excluded.validation_at, synced_at=excluded.synced_at"
+    ).bind(
+      transactionId, clickref, trackingLink.id, trackingLink.product_id, trackingLink.publication_id,
+      trackingLink.platform, /^\d+$/.test(advertiserId) ? advertiserId : null, commissionStatus,
+      Number.isFinite(saleValue) ? saleValue : null, saleCurrency,
+      Number.isFinite(commissionValue) ? commissionValue : null, commissionCurrency,
+      item.paidToPublisher === true ? 1 : 0,
+      typeof item.transactionDate === "string" ? item.transactionDate.slice(0, 40) : null,
+      typeof item.validationDate === "string" ? item.validationDate.slice(0, 40) : null,
+      nowIso
+    ));
+    mappedConversionCount += 1;
+  }
+  for (let i = 0; i < conversionStatements.length; i += 100) {
+    await env.DB.batch(conversionStatements.slice(i, i + 100));
+  }
+  const snapshot = { source: "Awin Publisher API", publisher_id: String(env.AWIN_PUBLISHER_ID), period: { start_date: fmt(start), end_date: fmt(end), timezone: "UTC", date_types: ["transaction", "validation", "amendment"] }, transaction_count: payload.length, mapped_conversion_count: mappedConversionCount, totals_by_currency: totals, transaction_states: transactionStates, synced_at: nowIso, accounting_note: "Pendentes não são receita confirmada. Aprovadas só contam como pagas quando paidToPublisher=true. Valores não são convertidos entre moedas." };
   await record(env, "awin_auto_sync_success", JSON.stringify(snapshot));
   for (const item of newlyPaid) {
     await notifyOwner(env, "awin-paid-transaction:" + item.id,
@@ -460,7 +497,7 @@ async function syncAwinTransactionSnapshot(env, nowIso) {
       "A Awin marcou a transação " + item.id + " como paga ao Publisher" + (Number.isFinite(item.amount) ? ", no valor de " + item.amount.toFixed(2) + " " + item.currency : "") + ". Isso confirma o status na Awin, mas não comprova sozinho o crédito ou saque na sua conta bancária.",
       "success");
   }
-  return { skipped: false, transaction_count: payload.length, currencies: Object.keys(totals) };
+  return { skipped: false, transaction_count: payload.length, mapped_conversion_count: mappedConversionCount, currencies: Object.keys(totals) };
 }
 
 async function runMinuteHealthAudit(env, checkedAt) {
@@ -493,7 +530,8 @@ async function runMinuteHealthAudit(env, checkedAt) {
   ["awin_feed_products_table", () => env.DB.prepare("SELECT 1 FROM awin_feed_products LIMIT 1").first()],
   ["awin_commission_groups_table", () => env.DB.prepare("SELECT 1 FROM awin_commission_groups LIMIT 1").first()],
   ["awin_commission_sync_state_table", () => env.DB.prepare("SELECT 1 FROM awin_commission_sync_state LIMIT 1").first()],
-  ["awin_feed_sync_state_table", () => env.DB.prepare("SELECT 1 FROM awin_feed_sync_state LIMIT 1").first()]
+  ["awin_feed_sync_state_table", () => env.DB.prepare("SELECT 1 FROM awin_feed_sync_state LIMIT 1").first()],
+  ["affiliate_conversion_events_table", () => env.DB.prepare("SELECT 1 FROM affiliate_conversion_events LIMIT 1").first()]
  ];
  const results = await Promise.all(checks.map(async ([name, test]) => {
   try { await test(); return {name, ok:true}; }
@@ -658,7 +696,7 @@ async function handle(request, env) {
       try {
         await env.DB.prepare("SELECT 1 AS ok").first();
         database.ok = true;
-        const requiredTables = ["tasks","activity_log","affiliate_products","supplier_leads","affiliate_programs","publication_queue","chat_messages","notifications","system_health_checks","commerce_accounts","advertiser_leads","awin_advertisers","awin_feed_products","awin_commission_groups","awin_commission_sync_state","awin_feed_sync_state","affiliate_tracking_links","affiliate_click_events"];
+        const requiredTables = ["tasks","activity_log","affiliate_products","supplier_leads","affiliate_programs","publication_queue","chat_messages","notifications","system_health_checks","commerce_accounts","advertiser_leads","awin_advertisers","awin_feed_products","awin_commission_groups","awin_commission_sync_state","awin_feed_sync_state","affiliate_tracking_links","affiliate_click_events","affiliate_conversion_events"];
         const checks = await Promise.all(requiredTables.map(async table => {
           try { await env.DB.prepare("SELECT 1 FROM " + table + " LIMIT 1").first(); return [table,true]; }
           catch { return [table,false]; }
@@ -777,6 +815,31 @@ async function handle(request, env) {
       tracking: rows.results || [],
       measurement: "cliques registrados nos redirecionamentos da CENTRAL IA",
       limitations: ["Cliques não equivalem a visitantes únicos.", "Vendas e comissões dependem de confirmação da rede de afiliados."]
+    });
+  }
+
+  if (url.pathname === "/affiliates/tracking/conversions" && request.method === "GET") {
+    const requested = Number(url.searchParams.get("limit") || 100);
+    const limit = Number.isInteger(requested) ? Math.max(1, Math.min(requested, 200)) : 100;
+    const rows = await env.DB.prepare(
+      "SELECT c.product_id, p.name AS product_name, c.platform, c.publication_id, c.commission_currency AS currency, " +
+      "COUNT(*) AS transactions, " +
+      "SUM(CASE WHEN c.commission_status = 'pending' THEN 1 ELSE 0 END) AS pending_sales, " +
+      "SUM(CASE WHEN c.commission_status = 'approved' THEN 1 ELSE 0 END) AS approved_sales, " +
+      "SUM(CASE WHEN c.paid_to_publisher = 1 THEN 1 ELSE 0 END) AS paid_transactions, " +
+      "ROUND(SUM(CASE WHEN c.commission_status = 'pending' THEN COALESCE(c.commission_amount, 0) ELSE 0 END), 4) AS pending_commission, " +
+      "ROUND(SUM(CASE WHEN c.commission_status = 'approved' AND c.paid_to_publisher = 0 THEN COALESCE(c.commission_amount, 0) ELSE 0 END), 4) AS approved_unpaid_commission, " +
+      "ROUND(SUM(CASE WHEN c.paid_to_publisher = 1 THEN COALESCE(c.commission_amount, 0) ELSE 0 END), 4) AS paid_commission, " +
+      "ROUND(SUM(COALESCE(c.sale_amount, 0)), 4) AS sale_value, MAX(c.synced_at) AS last_synced_at " +
+      "FROM affiliate_conversion_events c LEFT JOIN affiliate_products p ON p.id = c.product_id " +
+      "GROUP BY c.product_id, p.name, c.platform, c.publication_id, c.commission_currency " +
+      "ORDER BY paid_commission DESC, approved_sales DESC, pending_sales DESC LIMIT ?"
+    ).bind(limit).all();
+    return json({
+      conversions: rows.results || [],
+      source: "Awin Publisher API, transações correspondentes a ClickRef de campanhas CENTRAL IA",
+      accounting_note: "Comissões pendentes não são receita aprovada. Comissões aprovadas só são consideradas pagas quando paidToPublisher=true. Moedas não são convertidas entre si.",
+      limitations: ["Somente transações que retornem o ClickRef da campanha podem ser atribuídas ao produto e vídeo.", "Vendas sem ClickRef correspondente permanecem nos totais gerais da Awin e não são atribuídas individualmente."]
     });
   }
 
@@ -1762,33 +1825,68 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
       const kit = typeof generated?.response === "string" ? generated.response.trim() : "";
       if (!kit) return json({ error: "Não foi possível gerar o kit agora. Tente novamente." }, 502);
       const createdAt = new Date().toISOString();
-      const candidateTrackingId = Array.from(crypto.getRandomValues(new Uint8Array(24)), byte => byte.toString(16).padStart(2, "0")).join("");
-      await env.DB.prepare(
-        "INSERT INTO affiliate_tracking_links (id, publication_id, product_id, platform, destination_url, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(publication_id) DO NOTHING"
-      ).bind(candidateTrackingId, publicationId, item.id, platform, item.affiliate_url, createdAt).run();
-      const trackingLink = await env.DB.prepare(
-        "SELECT id, product_id, platform FROM affiliate_tracking_links WHERE publication_id = ? LIMIT 1"
+      let trackingLink = await env.DB.prepare(
+        "SELECT id, product_id, platform, destination_url FROM affiliate_tracking_links WHERE publication_id = ? LIMIT 1"
       ).bind(publicationId).first();
-      if (!trackingLink || trackingLink.product_id !== item.id || trackingLink.platform !== platform) {
+      if (trackingLink && (trackingLink.product_id !== item.id || trackingLink.platform !== platform)) {
         return json({ error: "Conflito ao preparar o rastreamento desta campanha." }, 409);
+      }
+      if (!trackingLink) {
+        const candidateTrackingId = Array.from(crypto.getRandomValues(new Uint8Array(24)), byte => byte.toString(16).padStart(2, "0")).join("");
+        let affiliateDestinationUrl = item.affiliate_url;
+        const awinCampaign = /^awin$/i.test(String(item.marketplace || "")) || /awin/i.test(String(item.program_name || ""));
+        if (awinCampaign) {
+          const endpoint = new URL("https://api.awin.com/publishers/" + encodeURIComponent(String(env.AWIN_PUBLISHER_ID)) + "/linkbuilder/generate");
+          const response = await fetch(endpoint.toString(), {
+            method: "POST",
+            headers: { "Authorization": "Bearer " + env.AWIN_API_TOKEN, "Content-Type": "application/json", "Accept": "application/json" },
+            body: JSON.stringify({
+              advertiserId: Number(item.awin_advertiser_id),
+              destinationUrl: item.product_url,
+              parameters: { campaign: "mundo-util", clickref: candidateTrackingId }
+            }),
+            signal: AbortSignal.timeout(15000)
+          });
+          const payload = await response.json().catch(() => ({}));
+          if (!response.ok || typeof payload.url !== "string" || !/^https:\/\//i.test(payload.url)) {
+            const message = response.status === 401 ? "Token Awin inválido ou expirado."
+              : response.status === 403 ? "A Awin não autorizou gerar link para este anunciante."
+              : response.status === 422 ? "A Awin recusou o destino ou a parceria não está ativa."
+              : response.status === 429 ? "Limite de chamadas Awin atingido; tente novamente mais tarde."
+              : response.status === 503 ? "Awin temporariamente indisponível; tente novamente mais tarde."
+              : "A Awin não gerou um link com referência de clique para esta campanha.";
+            return json({ error: message, upstream_status: response.status || 502 }, response.status === 429 ? 429 : response.status === 503 ? 503 : 502);
+          }
+          affiliateDestinationUrl = payload.url;
+        }
+        await env.DB.prepare(
+          "INSERT INTO affiliate_tracking_links (id, publication_id, product_id, platform, destination_url, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(publication_id) DO NOTHING"
+        ).bind(candidateTrackingId, publicationId, item.id, platform, affiliateDestinationUrl, createdAt).run();
+        trackingLink = await env.DB.prepare(
+          "SELECT id, product_id, platform, destination_url FROM affiliate_tracking_links WHERE publication_id = ? LIMIT 1"
+        ).bind(publicationId).first();
+      }
+      if (!trackingLink || trackingLink.product_id !== item.id || trackingLink.platform !== platform ||
+          !/^https:\/\//i.test(String(trackingLink.destination_url || ""))) {
+        return json({ error: "Conflito ou destino inválido ao preparar o rastreamento desta campanha." }, 409);
       }
       const trackingUrl = new URL("/r/" + trackingLink.id, url.origin).toString();
       const publicationContent = (kit + "\n\nPUBLICIDADE / LINK COMISSIONADO: este conteúdo pode gerar comissão.\nLink rastreável de afiliado: " + trackingUrl).slice(0, 10000);
       const inserted = await env.DB.prepare(
         "INSERT INTO publication_queue(id, channel, title, content, affiliate_url, scheduled_at, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, NULL, 'draft', ?, ?) ON CONFLICT(id) DO NOTHING"
-      ).bind(publicationId, channel, publicationTitle, publicationContent, item.affiliate_url, createdAt, createdAt).run();
+      ).bind(publicationId, channel, publicationTitle, publicationContent, trackingUrl, createdAt, createdAt).run();
       if (idempotency.key && Number(inserted?.meta?.changes || 0) !== 1) {
         const existing = await env.DB.prepare(
           "SELECT id, channel, title, affiliate_url FROM publication_queue WHERE id = ?"
         ).bind(publicationId).first();
         if (!existing || existing.channel !== channel || existing.title !== publicationTitle ||
-            (existing.affiliate_url || null) !== (item.affiliate_url || null)) {
+            ![trackingUrl, item.affiliate_url, trackingLink.destination_url].includes(existing.affiliate_url || null)) {
           return json({ error: "Esta chave de idempotência já foi usada com dados diferentes." }, 409);
         }
         return json({
           kit_id: kitId, publication_draft_id: existing.id, product_id: item.id, product: item.name,
           platform, variation_index: variationIndex, creative_angle: creativeAngle,
-          affiliate_url: item.affiliate_url, tracking_url: new URL("/r/" + trackingLink.id, url.origin).toString(),
+          affiliate_url: trackingUrl, tracking_url: trackingUrl,
           created_at: null, status: "draft_ready_for_automation",
           duplicate: true, notice: "Campanha já registrada; rascunho existente preservado. Nenhuma publicação externa foi feita."
         }, 200);
@@ -1800,7 +1898,7 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
       await record(env, "publication_draft_created", JSON.stringify({ id: publicationId, channel, status: "draft", source: "affiliate_campaign_kit", product_id: item.id }));
       return json({
         kit_id: kitId, publication_draft_id: publicationId, product_id: item.id, product: item.name, platform, variation_index: variationIndex, creative_angle: creativeAngle, kit,
-        affiliate_url: item.affiliate_url, tracking_url: trackingUrl, created_at: createdAt,
+        affiliate_url: trackingUrl, tracking_url: trackingUrl, created_at: createdAt,
         status: "draft_ready_for_automation",
         notice: "Kit criado automaticamente e salvo como rascunho. A CENTRAL IA não publicou nada externamente: seguirá o fluxo automático assim que as integrações oficiais estiverem autorizadas."
       });
