@@ -14,7 +14,7 @@ function cors(request, response) {
   // CORS em navegadores móveis e em eventuais domínios de pré-visualização.
   headers.set("Access-Control-Allow-Origin", "*");
   headers.set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
-  headers.set("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  headers.set("Access-Control-Allow-Headers", "Content-Type, Authorization, Idempotency-Key");
   headers.set("Access-Control-Max-Age", "86400");
   return new Response(response.body, { status: response.status, headers });
 }
@@ -208,15 +208,14 @@ async function createNextAffiliateCampaignDraft(env, nowIso) {
       .sort((a, b) => Number(b.commission_rate || 0) - Number(a.commission_rate || 0) ||
         Number(a.research_age_days || 0) - Number(b.research_age_days || 0) ||
         String(a.name || "").localeCompare(String(b.name || "")));
+    const campaignDay = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit"
+    }).format(new Date(nowIso));
     for (const product of candidates) {
-      const existing = await env.DB.prepare(
-        "SELECT id FROM activity_log WHERE event = 'affiliate_campaign_kit_created' AND json_valid(details) AND json_extract(details, '$.product_id') = ? LIMIT 1"
-      ).bind(product.id).first();
-      if (existing) continue;
       const draftResponse = await handle(new Request("https://central-ia.internal/affiliates/campaign-kit", {
         method: "POST",
         headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ product_id: product.id, platform: "instagram", variation_index: 1 })
+        body: JSON.stringify({ product_id: product.id, platform: "instagram", variation_index: 1, idempotency_key: "affiliate-campaign:" + campaignDay + ":" + product.id + ":instagram:1" })
       }), env);
       const draft = await draftResponse.json().catch(() => ({}));
       if (!draftResponse.ok || !draft.publication_draft_id) {
@@ -1639,11 +1638,15 @@ Regras obrigatórias de integridade: trate os benefícios e fatos fornecidos com
   if (url.pathname === "/affiliates/campaign-kit" && request.method === "POST") {
     let body;
     try { body = await request.json(); } catch { return json({ error: "JSON inválido." }, 400); }
+    const idempotency = getIdempotencyKey(request, body);
+    if (idempotency.error) return json({ error: idempotency.error }, 400);
     const productId = typeof body.product_id === "string" ? body.product_id.trim().slice(0, 100) : "";
     const platform = ["tiktok", "instagram", "youtube_shorts", "facebook"].includes(body.platform) ? body.platform : "instagram";
     const variationIndex = Number.isInteger(body.variation_index) && body.variation_index >= 1 && body.variation_index <= 3 ? body.variation_index : 1;
     const creativeAngles = ["demonstração prática", "problema e solução", "comparação e objeções"];
     const creativeAngle = creativeAngles[variationIndex - 1];
+    const kitId = idempotency.key ? await makeIdempotentId("affiliate-kit", idempotency.key) : crypto.randomUUID();
+    const publicationId = idempotency.key ? await makeIdempotentId("publication", idempotency.key) : crypto.randomUUID();
     if (!productId) return json({ error: "Produto não informado." }, 400);
     const item = await env.DB.prepare(
       "SELECT p.id, p.name, p.marketplace, p.product_url, p.affiliate_url, p.affiliate_program_id, p.commission_rate, p.commission_source_url, p.source_image_url, p.awin_advertiser_id, p.awin_feed_product_id, p.notes, a.name AS program_name, a.status AS program_status, (SELECT MAX(created_at) FROM activity_log WHERE event = 'affiliate_product_researched' AND json_valid(details) AND json_extract(details, '$.product_id') = p.id) AS last_researched_at, (SELECT details FROM activity_log WHERE event = 'awin_product_commission_verified' AND json_valid(details) AND json_extract(details, '$.product_id') = p.id ORDER BY created_at DESC LIMIT 1) AS awin_commission_verification, (SELECT MAX(created_at) FROM activity_log WHERE event = 'awin_product_commission_verified' AND json_valid(details) AND json_extract(details, '$.product_id') = p.id) AS awin_commission_verified_at, EXISTS (SELECT 1 FROM awin_advertisers aa WHERE aa.publisher_id = ? AND aa.advertiser_id = p.awin_advertiser_id AND aa.partnership_status = 'ACTIVE') AS awin_partnership_active FROM affiliate_products p LEFT JOIN affiliate_programs a ON a.id = p.affiliate_program_id WHERE p.id = ?"
@@ -1686,6 +1689,17 @@ Regras obrigatórias de integridade: trate os benefícios e fatos fornecidos com
     let affiliateHost = "";
     try { affiliateHost = new URL(item.affiliate_url).hostname; } catch { return json({ error: "Link de afiliado inválido." }, 422); }
     const notes = String(item.notes || "").slice(0, 1800);
+    const channel = platform === "youtube_shorts" ? "youtube" : platform;
+    const publicationTitle = ("Campanha afiliada: " + item.name + " • vídeo " + variationIndex + "/3").slice(0, 180);
+    if (idempotency.key) {
+      const prior = await env.DB.prepare("SELECT id, channel, title, affiliate_url, status FROM publication_queue WHERE id = ?").bind(publicationId).first();
+      if (prior) {
+        if (prior.channel !== channel || prior.title !== publicationTitle || (prior.affiliate_url || null) !== (item.affiliate_url || null)) {
+          return json({ error: "Esta chave de idempotência já foi usada com dados diferentes." }, 409);
+        }
+        return json({ kit_id: kitId, publication_draft_id: prior.id, product_id: item.id, product: item.name, platform, variation_index: variationIndex, creative_angle: creativeAngle, affiliate_url: item.affiliate_url, created_at: null, status: "draft_ready_for_automation", duplicate: true, notice: "Campanha já registrada; rascunho existente preservado. Nenhuma publicação externa foi feita." }, 200);
+      }
+    }
     const prompt = `Prepare um kit de campanha de afiliado em português brasileiro pronto para a rotina automática da CENTRAL IA.
 Produto: ${item.name}. Marketplace: ${item.marketplace}. Programa aprovado cadastrado: ${item.program_name}. Comissão percentual confirmada pela API oficial Awin: ${item.commission_rate}% em ${item.awin_commission_verified_at}. A confirmação vale para o grupo e as condições retornadas nessa data; não prometa recebimento nem comissão em toda venda. Fonte: ${item.commission_source_url}. Essa URL foi apenas cadastrada, não foi lida nem validada como evidência isolada; a confirmação da taxa deriva exclusivamente do registro de verificação oficial Awin acima.
 Página original: ${item.product_url}. Imagem de origem do feed: ${item.source_image_url || "não disponível"}. A URL de origem não comprova licença: só utilizar a imagem se os termos do anunciante autorizarem o uso comercial; caso contrário, marcar [VERIFICAR DIREITOS DA IMAGEM] e não utilizar. Host do link rastreável cadastrado: ${affiliateHost}. Plataforma: ${platform}.
@@ -1705,11 +1719,7 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
       });
       const kit = typeof generated?.response === "string" ? generated.response.trim() : "";
       if (!kit) return json({ error: "Não foi possível gerar o kit agora. Tente novamente." }, 502);
-      const kitId = crypto.randomUUID();
-      const publicationId = crypto.randomUUID();
       const createdAt = new Date().toISOString();
-      const channel = platform === "youtube_shorts" ? "youtube" : platform;
-      const publicationTitle = ("Campanha afiliada: " + item.name + " • vídeo " + variationIndex + "/3").slice(0, 180);
       const publicationContent = (kit + "\n\nPUBLICIDADE / LINK COMISSIONADO: este conteúdo pode gerar comissão.\nLink de afiliado cadastrado: " + item.affiliate_url).slice(0, 10000);
       await env.DB.prepare(
         "INSERT INTO publication_queue(id, channel, title, content, affiliate_url, scheduled_at, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, NULL, 'draft', ?, ?)"
@@ -3871,7 +3881,8 @@ export default {
               });
               const kit = typeof generated?.response === "string" ? generated.response.trim() : "";
               if (!kit) throw new Error("A IA não retornou um roteiro utilizável.");
-              const publicationId = crypto.randomUUID();
+              const publicationKey = "affiliate-draft:" + campaignDay + ":" + platform.id + ":" + variationIndex + ":" + product.id;
+              const publicationId = await makeIdempotentId("publication", publicationKey);
               const createdAt = new Date().toISOString();
               const content = (kit + "\n\nPUBLICIDADE / LINK COMISSIONADO: este conteúdo pode gerar comissão.\nLink afiliado cadastrado: " + product.affiliate_url).slice(0, 10000);
               const scheduledAt = getNextContentSlot(platform.id, variationIndex, new Date(now));
