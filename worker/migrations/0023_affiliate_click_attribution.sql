@@ -1,3 +1,4 @@
+-- Idempotent schema: safe to re-run during deployment verification.
 CREATE TABLE IF NOT EXISTS affiliate_tracking_links (
   id TEXT PRIMARY KEY,
   publication_id TEXT NOT NULL UNIQUE,
