@@ -1860,6 +1860,7 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
       if (!item.affiliate_program_id) blockers.push("Programa de afiliados não vinculado");
       else if (item.program_status !== "approved") blockers.push("Programa ainda não está marcado como aprovado");
       if (/^awin$/i.test(String(item.marketplace || "")) && item.source_currency !== "BRL") blockers.push("Produto Awin sem preço confirmado em reais (BRL) no feed brasileiro");
+      if (isAwinProduct && !/^https:\/\//i.test(String(item.source_image_url || ""))) blockers.push("Produto Awin sem imagem HTTPS de origem oficial no feed");
       if (isAwinProduct && (!item.awin_advertiser_id || !item.awin_feed_product_id)) blockers.push("Produto Awin sem vínculo verificável com anunciante e ID do feed");
       if (isAwinProduct && !awinPartnershipActive) blockers.push("Parceria ACTIVE do anunciante Awin não confirmada para este publisher");
       if (isAwinProduct && awinCommissionVerification && !awinAdvertiserMatched) blockers.push("Registro de comissão Awin não corresponde ao anunciante vinculado ao produto");
