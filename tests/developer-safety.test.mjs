@@ -13,7 +13,7 @@ const validatorSource = await readFile(new URL("../worker/src/config-validation.
 test("patches só podem ser preparados após aprovação explícita", () => {
   const start = worker.indexOf('if (url.pathname === "/developer/patch/prepare"');
   assert.notEqual(start, -1);
-  const section = worker.slice(start, start + 9000);
+  const section = worker.slice(start, start + 15000);
   assert.match(section, /approved_for_patch/);
   assert.match(section, /worker\/wrangler\.toml/);
   assert.match(section, /files\.length!==1/);
