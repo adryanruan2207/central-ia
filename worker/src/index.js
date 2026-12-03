@@ -769,6 +769,70 @@ async function handle(request, env) {
     const token = await signSession({sub:"owner",exp:expiresAt}, env.SESSION_SECRET);
     return json({ token, expires_at: expiresAt });
   }
+  if (url.pathname === "/webhooks/hotmart/purchase" && request.method === "POST") {
+    const expectedHottok = String(env.HOTMART_WEBHOOK_HOTTOK || "");
+    const receivedHottok = String(request.headers.get("X-HOTMART-HOTTOK") || "");
+    if (!expectedHottok) return json({ error: "Webhook Hotmart ainda não configurado no servidor." }, 503);
+    const expectedBytes = new TextEncoder().encode(expectedHottok);
+    const receivedBytes = new TextEncoder().encode(receivedHottok);
+    let tokenMatches = expectedBytes.length === receivedBytes.length;
+    if (tokenMatches) {
+      let difference = 0;
+      for (let i = 0; i < expectedBytes.length; i += 1) difference |= expectedBytes[i] ^ receivedBytes[i];
+      tokenMatches = difference === 0;
+    }
+    if (!tokenMatches) return json({ error: "Webhook não autorizado." }, 401);
+    if (!env.DB) return json({ error: "Banco de dados indisponível." }, 503);
+    const declaredLength = Number(request.headers.get("Content-Length") || 0);
+    if (declaredLength > 65536) return json({ error: "Evento excede o tamanho permitido." }, 413);
+    let rawBody;
+    try { rawBody = await request.text(); } catch { return json({ error: "Não foi possível ler o evento." }, 400); }
+    if (rawBody.length > 65536) return json({ error: "Evento excede o tamanho permitido." }, 413);
+    let payload;
+    try { payload = JSON.parse(rawBody); } catch { return json({ error: "JSON inválido." }, 400); }
+    const data = payload?.data && typeof payload.data === "object" ? payload.data : {};
+    const purchase = data.purchase && typeof data.purchase === "object" ? data.purchase : {};
+    const product = data.product && typeof data.product === "object" ? data.product : {};
+    const eventId = String(payload.id || "").trim();
+    const eventName = String(payload.event || "").trim().toUpperCase();
+    const transactionId = String(purchase.transaction || "").trim();
+    const productId = String(product.id ?? "").trim();
+    if (!eventId || eventId.length > 128 || !transactionId || transactionId.length > 128 ||
+        !/^PURCHASE_[A-Z_]+$/.test(eventName) || (productId && !/^\d{1,20}$/.test(productId))) {
+      return json({ error: "Evento de compra incompleto ou fora do formato esperado." }, 400);
+    }
+    const origin = purchase.origin && typeof purchase.origin === "object" ? purchase.origin :
+      (data.origin && typeof data.origin === "object" ? data.origin : {});
+    const cleanField = (value, max) => typeof value === "string" ? value.trim().slice(0, max) || null : null;
+    const amountRaw = purchase.price?.value;
+    const amount = amountRaw === null || amountRaw === undefined || amountRaw === "" ? null : Number(amountRaw);
+    if (amount !== null && (!Number.isFinite(amount) || amount < 0)) return json({ error: "Valor da compra inválido." }, 400);
+    const currency = cleanField(purchase.price?.currency_value || purchase.price?.currency_code, 8);
+    const createdAtMs = Number(payload.creation_date);
+    const eventCreatedAt = Number.isFinite(createdAtMs) && createdAtMs > 0
+      ? new Date(createdAtMs).toISOString() : null;
+    const receivedAt = new Date().toISOString();
+    try {
+      const result = await env.DB.prepare(
+        "INSERT INTO hotmart_webhook_events (event_id, transaction_id, event_name, product_id, origin_sck, origin_src, origin_xcode, sale_amount, sale_currency, event_created_at, received_at) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(event_id) DO UPDATE SET " +
+        "transaction_id=excluded.transaction_id, event_name=excluded.event_name, product_id=excluded.product_id, " +
+        "origin_sck=excluded.origin_sck, origin_src=excluded.origin_src, origin_xcode=excluded.origin_xcode, " +
+        "sale_amount=excluded.sale_amount, sale_currency=excluded.sale_currency, event_created_at=excluded.event_created_at, received_at=excluded.received_at"
+      ).bind(eventId, transactionId, eventName, productId || null,
+        cleanField(origin.sck, 255), cleanField(origin.src, 255), cleanField(origin.xcode, 255),
+        amount, currency, eventCreatedAt, receivedAt).run();
+      const changes = Number(result?.meta?.changes || 0);
+      await record(env, "hotmart_purchase_webhook_received", JSON.stringify({
+        event_name: eventName, transaction_id: transactionId, product_id: productId || null,
+        source_present: Boolean(origin.sck || origin.src || origin.xcode), stored: true
+      }));
+      return json({ received: true, duplicate_safe: true, event_id: eventId, stored: changes > 0 });
+    } catch {
+      return json({ error: "Não foi possível registrar o evento Hotmart." }, 503);
+    }
+  }
+
   if (url.pathname.startsWith("/r/") && request.method === "GET") {
     const trackingId = url.pathname.slice(3);
     if (!/^[a-f0-9]{48}$/.test(trackingId)) return json({ error: "Link de rastreamento inválido." }, 404);
