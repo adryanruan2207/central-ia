@@ -27,3 +27,12 @@ test("Campaign copy receives the actual Awin API verification timestamp and avoi
   assert.match(worker, /Comissão percentual confirmada pela API oficial Awin/);
   assert.match(worker, /não prometa recebimento nem comissão em toda venda/);
 });
+
+test("Automatic affiliate draft insert safely ignores a concurrent insert with the same deterministic ID", () => {
+  const start = worker.indexOf('const publicationKey = "affiliate-draft:"');
+  const end = worker.indexOf('if (Number(insertedDraft?.meta?.changes || 0) === 1)', start);
+  assert.ok(start > -1 && end > start);
+  const insert = worker.slice(start, end);
+  assert.match(insert, /makeIdempotentId\("publication", publicationKey\)/);
+  assert.match(insert, /INSERT INTO publication_queue[\s\S]*ON CONFLICT\(id\) DO NOTHING/);
+});
