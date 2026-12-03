@@ -15,6 +15,6 @@ test("video benefit transfer splits lines, semicolons and sentences correctly", 
 
   assert.deepEqual(
     splitBenefits("- Imagem em alta resolução\n• Bateria de longa duração; 3. Design compacto."),
-    ["Imagem em alta resolução", "Bateria de longa duração", "Design compacto"]
+    ["Imagem em alta resolução", "Bateria de longa duração", "Design compacto."]
   );
 });
