@@ -380,7 +380,9 @@ test("cron gera até nove rascunhos afiliados por dia sem publicar externamente"
   assert.match(section, /demandMultiplier/);
   assert.match(section, /affiliate_opportunity_selected/);
   assert.match(section, /INSERT INTO publication_queue/);
-  assert.ok(section.includes("SELECT ?, ?, ?, ?, ?, NULL, 'draft', ?, ?"));
+  assert.ok(section.includes("SELECT ?, ?, ?, ?, ?, ?, 'draft', ?, ?"));
+  assert.ok(section.includes("getNextContentSlot(platform.id, variationIndex, new Date(now))"));
+  assert.ok(section.includes("product.affiliate_url, scheduledAt, createdAt, createdAt"));
   assert.ok(section.includes("SELECT COUNT(*) FROM (SELECT id FROM publication_queue WHERE title LIKE ? LIMIT 9)"));
   assert.ok(section.includes("NOT EXISTS (SELECT 1 FROM publication_queue WHERE title = ?)"));
   assert.ok(section.includes("insertedDraft?.meta?.changes"));
