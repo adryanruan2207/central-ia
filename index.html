@@ -1601,7 +1601,7 @@ const videoScriptToMaker=document.getElementById('video-script-to-maker');
 videoScriptToMaker?.addEventListener('click',()=>{
  const product=document.getElementById('video-product').value.trim();
  const rawBenefits=document.getElementById('video-benefits').value.trim();
- const benefits=rawBenefits.split(/[\\n;]+|(?<=[.!?])\\s+/).map(value=>value.replace(/^[-•\\d.)\\s]+/,'').trim()).filter(Boolean);
+ const benefits=rawBenefits.split(/[\n;]+|(?<=[.!?])\s+/).map(value=>value.replace(/^[-•\d.)\s]+/,'').trim()).filter(Boolean);
  document.getElementById('video-maker-hook').value='Conheça melhor: '+product;
  document.getElementById('video-maker-benefit1').value=(benefits[0]||'Veja os detalhes e características do produto').slice(0,110);
  document.getElementById('video-maker-benefit2').value=(benefits[1]||'Confira as informações antes de comprar').slice(0,110);
