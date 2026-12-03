@@ -508,7 +508,8 @@ async function runMinuteHealthAudit(env, checkedAt) {
    env.DB.prepare("SELECT id FROM tasks WHERE status = 'failed' LIMIT 1").first()
   ]);
   taskFlow = {stale_processing:Boolean(stale),queued_over_24h:Boolean(queued),failed:Boolean(failed)};
-  results.push({name:"task_flow",ok:!taskFlow.stale_processing && !taskFlow.queued_over_24h, ...((taskFlow.stale_processing||taskFlow.queued_over_24h)?{error:"Existem tarefas paradas que precisam de recuperação ou revisão."}:{})});
+  const taskFlowHasIssues = taskFlow.stale_processing || taskFlow.queued_over_24h || taskFlow.failed;
+  results.push({name:"task_flow",ok:!taskFlowHasIssues, ...(taskFlowHasIssues?{error:"Existem tarefas com falha, paradas em processamento ou aguardando há mais de 24 horas."}:{})});
  } catch(error) {
   results.push({name:"task_flow",ok:false,error:String(error?.message||error).slice(0,180)});
  }
