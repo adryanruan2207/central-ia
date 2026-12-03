@@ -1,6 +1,7 @@
 import { validateWranglerCandidate } from "./config-validation.js";
 import { handleInstagramOAuthRoute, refreshInstagramTokenIfDue } from "./instagram-oauth.js";
 import { getBrazilianContentDateKey, getNextContentSlot } from "./content-schedule.js";
+import { isRetryableTaskError, shouldRetryTask } from "./task-retry.js";
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
@@ -3653,18 +3654,18 @@ export default {
       const staleBefore = new Date(Date.now() - 45 * 60 * 1000).toISOString();
       const retryBefore = new Date(Date.now() - 10 * 60 * 1000).toISOString();
       const staleRetry = await env.DB.prepare(
-        "UPDATE tasks SET status = 'queued', attempts = attempts + 1, updated_at = ? WHERE status = 'processing' AND updated_at < ? AND requires_approval = 0 AND attempts < 2"
+        "UPDATE tasks SET status = 'queued', updated_at = ? WHERE status = 'processing' AND updated_at < ? AND requires_approval = 0 AND attempts < 3"
       ).bind(now, staleBefore).run();
       const staleExhausted = await env.DB.prepare(
-        "UPDATE tasks SET status = 'failed', result = COALESCE(result || char(10), '') || 'Encerrada automaticamente: limite de tentativas após interrupções atingido.', updated_at = ? WHERE status = 'processing' AND updated_at < ? AND requires_approval = 0 AND attempts >= 2"
+        "UPDATE tasks SET status = 'failed', result = COALESCE(result || char(10), '') || 'Encerrada automaticamente: limite de tentativas após interrupções atingido.', updated_at = ? WHERE status = 'processing' AND updated_at < ? AND requires_approval = 0 AND attempts >= 3"
       ).bind(now, staleBefore).run();
       const failedRetry = await env.DB.prepare(
-        "UPDATE tasks SET status = 'queued', attempts = attempts + 1, updated_at = ? WHERE status = 'failed' AND updated_at < ? AND requires_approval = 0 AND attempts < 2 AND (result LIKE 'Não foi possível concluir automaticamente:%' OR result LIKE 'Encerrada automaticamente:%')"
+        "UPDATE tasks SET status = 'queued', updated_at = ? WHERE status = 'failed' AND updated_at < ? AND requires_approval = 0 AND attempts < 3 AND (result LIKE 'Não foi possível concluir automaticamente:%' OR result LIKE 'Encerrada automaticamente:%')"
       ).bind(now, retryBefore).run();
       const retryCount = Number(staleRetry.meta?.changes || 0) + Number(failedRetry.meta?.changes || 0);
       const exhaustedCount = Number(staleExhausted.meta?.changes || 0);
       if (retryCount > 0) {
-        await record(env, "tasks_retry_scheduled", JSON.stringify({ count: retryCount, max_retries: 2 }));
+        await record(env, "tasks_retry_scheduled", JSON.stringify({ count: retryCount, max_retries: 3 }));
         await notifyOwner(env, "task-retry:" + now.slice(0,16), "A CENTRAL IA está tentando recuperar tarefas", retryCount + " tarefa(s) tiveram uma nova tentativa programada. O sistema limita as repetições para evitar ciclos infinitos.", "warning");
       }
       if (exhaustedCount > 0) {
@@ -3672,7 +3673,7 @@ export default {
         await notifyOwner(env, "task-retry-exhausted:" + now.slice(0,16), "Uma tarefa precisa de verificação", exhaustedCount + " tarefa(s) atingiram o limite de tentativas automáticas e foram interrompidas para evitar repetição infinita. Consulte o resultado no painel.", "error");
       }
       const terminalFailures = await env.DB.prepare(
-        "SELECT id FROM tasks WHERE status = 'failed' AND requires_approval = 0 AND attempts >= 2 LIMIT 1"
+        "SELECT id FROM tasks WHERE status = 'failed' AND requires_approval = 0 AND attempts >= 3 LIMIT 1"
       ).first();
       if (terminalFailures) {
         await notifyOwner(env, "task-terminal-failures:" + now.slice(0,10), "Tarefas precisam de atenção", "Há tarefas com falha após as tentativas automáticas. Consulte os detalhes no painel para decidir o próximo passo.", "error");
@@ -3858,12 +3859,12 @@ export default {
 
       // Processa no máximo uma tarefa segura por ciclo para controlar custos e carga.
       const task = await env.DB.prepare(
-        "SELECT id, title, task_type FROM tasks WHERE status = 'queued' AND requires_approval = 0 ORDER BY created_at ASC LIMIT 1"
+        "SELECT id, title, task_type, attempts FROM tasks WHERE status = 'queued' AND requires_approval = 0 ORDER BY created_at ASC LIMIT 1"
       ).first();
       if (!task) return;
 
       const claimed = await env.DB.prepare(
-        "UPDATE tasks SET status = 'processing', updated_at = ? WHERE id = ? AND status = 'queued' AND requires_approval = 0"
+        "UPDATE tasks SET status = 'processing', attempts = attempts + 1, updated_at = ? WHERE id = ? AND status = 'queued' AND requires_approval = 0"
       ).bind(now, task.id).run();
       if (!claimed.meta || claimed.meta.changes !== 1) return;
 
@@ -3920,11 +3921,24 @@ export default {
         await notifyOwner(env, "task-completed:" + task.id, "Tarefa concluída pela CENTRAL IA", task.title + " foi concluída. Abra o painel de tarefas para consultar o resultado e as fontes utilizadas.", "success");
       } catch (error) {
         const message = String(error?.message || "Falha ao processar tarefa").slice(0, 500);
+        const attemptsUsed = Number(task.attempts || 0) + 1;
+        const retry = shouldRetryTask(error, attemptsUsed, 3);
+        const failurePrefix = retry
+          ? "Não foi possível concluir automaticamente: "
+          : (isRetryableTaskError(error) && attemptsUsed >= 3
+            ? "Limite de 3 tentativas atingido; revisão necessária: "
+            : "Falha que exige revisão: ");
         await env.DB.prepare(
           "UPDATE tasks SET status = 'failed', result = ?, updated_at = ? WHERE id = ? AND status = 'processing'"
-        ).bind("Não foi possível concluir automaticamente: " + message, new Date().toISOString(), task.id).run();
-        await record(env, "task_failed", task.id + ": " + message);
-        await notifyOwner(env, "task-failed:" + task.id, "Uma tarefa automática falhou", task.title + ": " + message, "error");
+        ).bind(failurePrefix + message, new Date().toISOString(), task.id).run();
+        await record(env, retry ? "task_retry_scheduled" : "task_failed", task.id + ": tentativa " + attemptsUsed + "/3: " + message);
+        await notifyOwner(
+          env,
+          (retry ? "task-retry:" : "task-failed:") + task.id + ":" + attemptsUsed,
+          retry ? "Nova tentativa automática agendada" : "Uma tarefa automática falhou",
+          task.title + ": " + failurePrefix + message,
+          retry ? "warning" : "error"
+        );
       }
     })());
   }

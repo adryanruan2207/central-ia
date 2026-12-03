@@ -64,8 +64,8 @@ test("autonomous task execution keeps human-approval tasks out of the worker que
   const worker = fs.readFileSync(workerPath, "utf8");
   assert.match(worker, /status = 'queued' AND requires_approval = 0/, "only tasks without a human approval requirement may be claimed");
   assert.match(worker, /status = 'queued' AND requires_approval = 1/, "approval-required tasks must be routed for review");
-  assert.match(worker, /attempts < 2/, "automatic task retries must have a finite limit");
-  assert.match(worker, /attempts >= 2/, "exhausted retries must be stopped rather than loop forever");
+  assert.match(worker, /attempts < 3/, "automatic task retries must have a finite limit");
+  assert.match(worker, /attempts >= 3/, "exhausted retries must be stopped rather than loop forever");
 });
 
 test("affiliate content is drafted only from approved programs and verified commission evidence", () => {
@@ -78,8 +78,8 @@ test("affiliate content is drafted only from approved programs and verified comm
 
 test("task claiming is atomic and excludes tasks requiring human approval", () => {
   const worker = fs.readFileSync(workerPath, "utf8");
-  assert.match(worker, /SELECT id, title, task_type FROM tasks WHERE status = 'queued' AND requires_approval = 0 ORDER BY created_at ASC LIMIT 1/);
-  assert.match(worker, /UPDATE tasks SET status = 'processing', updated_at = \? WHERE id = \? AND status = 'queued' AND requires_approval = 0/);
+  assert.match(worker, /SELECT id, title, task_type, attempts FROM tasks WHERE status = 'queued' AND requires_approval = 0 ORDER BY created_at ASC LIMIT 1/);
+  assert.match(worker, /UPDATE tasks SET status = 'processing', attempts = attempts \+ 1, updated_at = \? WHERE id = \? AND status = 'queued' AND requires_approval = 0/);
   assert.match(worker, /claimed\.meta\.changes !== 1/, "a task is processed only when this invocation wins the atomic claim");
   assert.match(worker, /UPDATE tasks SET status = 'needs_review', updated_at = \? WHERE status = 'queued' AND requires_approval = 1/);
 });
@@ -90,8 +90,8 @@ test("automatic task recovery is bounded and never retries approval-required tas
   const recoveryEnd = worker.indexOf("const terminalFailures =", recoveryStart);
   assert.ok(recoveryStart >= 0 && recoveryEnd > recoveryStart, "scheduled task recovery logic must exist");
   const recovery = worker.slice(recoveryStart, recoveryEnd);
-  assert.match(recovery, /attempts < 2/g);
-  assert.match(recovery, /attempts >= 2/);
+  assert.match(recovery, /attempts < 3/g);
+  assert.match(recovery, /attempts >= 3/);
   assert.doesNotMatch(recovery, /requires_approval\s*=\s*1/, "approval-required tasks must never be auto-retried");
   assert.match(recovery, /status = 'failed'/, "exhausted tasks must stop instead of retrying forever");
 });
