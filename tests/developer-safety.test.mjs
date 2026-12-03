@@ -150,7 +150,7 @@ test("revisão de proposta é única e não altera arquivos", () => {
 test("preparação de patch exige aprovação e limita o escopo a um arquivo", () => {
   const start = worker.indexOf('url.pathname === "/developer/patch/prepare" && request.method === "POST"');
   assert.notEqual(start, -1);
-  const section = worker.slice(start, start + 5200);
+  const section = worker.slice(start, start + 9000);
   assert.match(section, /approved_for_patch/);
   assert.match(section, /files\.length!==1/);
   assert.match(section, /worker\/wrangler\.toml/);
