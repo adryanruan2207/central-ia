@@ -445,14 +445,51 @@ async function syncAwinTransactionSnapshot(env, nowIso) {
     const paid = item.paidToPublisher === true;
     const commission = Number(item.commissionAmount?.amount ?? item.commissionAmount ?? 0);
     const currency = String(item.commissionAmount?.currency || item.saleAmount?.currency || "UNKNOWN").slice(0, 8);
-    const state = { id, status, paid_to_publisher: paid, commission_amount: Number.isFinite(commission) ? commission : null, currency };
+    const clickref = String(item.clickRefs?.clickRef ?? item.clickRef ?? "").trim().slice(0, 50);
+    const state = { id, status, paid_to_publisher: paid, commission_amount: Number.isFinite(commission) ? commission : null, currency, clickref: clickref || null };
     transactionStates.push(state);
     const previous = previousStates[id];
     if (previous && previous.paid_to_publisher !== true && paid) {
       newlyPaid.push({ id, amount: state.commission_amount, currency });
     }
   }
-  const snapshot = { source: "Awin Publisher API", publisher_id: String(env.AWIN_PUBLISHER_ID), period: { start_date: fmt(start), end_date: fmt(end), timezone: "UTC", date_types: ["transaction", "validation", "amendment"] }, transaction_count: payload.length, totals_by_currency: totals, transaction_states: transactionStates, synced_at: nowIso, accounting_note: "Pendentes não são receita confirmada. Aprovadas só contam como pagas quando paidToPublisher=true. Valores não são convertidos entre moedas." };
+  const conversionStatements = [];
+  let mappedConversionCount = 0;
+  for (const item of payload) {
+    const transactionId = String(item.id ?? "");
+    if (!/^\d+$/.test(transactionId)) continue;
+    const clickref = String(item.clickRefs?.clickRef ?? item.clickRef ?? "").trim().slice(0, 50);
+    if (!/^[a-f0-9]{48}$/.test(clickref)) continue;
+    const trackingLink = await env.DB.prepare(
+      "SELECT id, product_id, publication_id, platform FROM affiliate_tracking_links WHERE id = ? LIMIT 1"
+    ).bind(clickref).first();
+    if (!trackingLink) continue;
+    const commissionStatus = String(item.commissionStatus || "unknown").toLowerCase().slice(0, 24);
+    const saleValue = Number(item.saleAmount?.amount ?? item.saleAmount);
+    const commissionValue = Number(item.commissionAmount?.amount ?? item.commissionAmount);
+    const saleCurrency = String(item.saleAmount?.currency || item.commissionAmount?.currency || "").slice(0, 8) || null;
+    const commissionCurrency = String(item.commissionAmount?.currency || item.saleAmount?.currency || "").slice(0, 8) || null;
+    const advertiserId = String(item.advertiserId ?? "");
+    conversionStatements.push(env.DB.prepare(
+      "INSERT INTO affiliate_conversion_events (network, transaction_id, clickref, tracking_link_id, product_id, publication_id, platform, advertiser_id, commission_status, sale_amount, sale_currency, commission_amount, commission_currency, paid_to_publisher, transaction_at, validation_at, synced_at) " +
+      "VALUES ('awin', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+      "ON CONFLICT(network, transaction_id) DO UPDATE SET clickref=excluded.clickref, tracking_link_id=excluded.tracking_link_id, product_id=excluded.product_id, publication_id=excluded.publication_id, platform=excluded.platform, advertiser_id=excluded.advertiser_id, commission_status=excluded.commission_status, sale_amount=excluded.sale_amount, sale_currency=excluded.sale_currency, commission_amount=excluded.commission_amount, commission_currency=excluded.commission_currency, paid_to_publisher=excluded.paid_to_publisher, transaction_at=excluded.transaction_at, validation_at=excluded.validation_at, synced_at=excluded.synced_at"
+    ).bind(
+      transactionId, clickref, trackingLink.id, trackingLink.product_id, trackingLink.publication_id,
+      trackingLink.platform, /^\d+$/.test(advertiserId) ? advertiserId : null, commissionStatus,
+      Number.isFinite(saleValue) ? saleValue : null, saleCurrency,
+      Number.isFinite(commissionValue) ? commissionValue : null, commissionCurrency,
+      item.paidToPublisher === true ? 1 : 0,
+      typeof item.transactionDate === "string" ? item.transactionDate.slice(0, 40) : null,
+      typeof item.validationDate === "string" ? item.validationDate.slice(0, 40) : null,
+      nowIso
+    ));
+    mappedConversionCount += 1;
+  }
+  for (let i = 0; i < conversionStatements.length; i += 100) {
+    await env.DB.batch(conversionStatements.slice(i, i + 100));
+  }
+  const snapshot = { source: "Awin Publisher API", publisher_id: String(env.AWIN_PUBLISHER_ID), period: { start_date: fmt(start), end_date: fmt(end), timezone: "UTC", date_types: ["transaction", "validation", "amendment"] }, transaction_count: payload.length, mapped_conversion_count: mappedConversionCount, totals_by_currency: totals, transaction_states: transactionStates, synced_at: nowIso, accounting_note: "Pendentes não são receita confirmada. Aprovadas só contam como pagas quando paidToPublisher=true. Valores não são convertidos entre moedas." };
   await record(env, "awin_auto_sync_success", JSON.stringify(snapshot));
   for (const item of newlyPaid) {
     await notifyOwner(env, "awin-paid-transaction:" + item.id,
@@ -460,7 +497,7 @@ async function syncAwinTransactionSnapshot(env, nowIso) {
       "A Awin marcou a transação " + item.id + " como paga ao Publisher" + (Number.isFinite(item.amount) ? ", no valor de " + item.amount.toFixed(2) + " " + item.currency : "") + ". Isso confirma o status na Awin, mas não comprova sozinho o crédito ou saque na sua conta bancária.",
       "success");
   }
-  return { skipped: false, transaction_count: payload.length, currencies: Object.keys(totals) };
+  return { skipped: false, transaction_count: payload.length, mapped_conversion_count: mappedConversionCount, currencies: Object.keys(totals) };
 }
 
 async function runMinuteHealthAudit(env, checkedAt) {
