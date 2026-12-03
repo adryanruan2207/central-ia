@@ -208,15 +208,14 @@ async function createNextAffiliateCampaignDraft(env, nowIso) {
       .sort((a, b) => Number(b.commission_rate || 0) - Number(a.commission_rate || 0) ||
         Number(a.research_age_days || 0) - Number(b.research_age_days || 0) ||
         String(a.name || "").localeCompare(String(b.name || "")));
+    const campaignDay = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit"
+    }).format(new Date(nowIso));
     for (const product of candidates) {
-      const existing = await env.DB.prepare(
-        "SELECT id FROM activity_log WHERE event = 'affiliate_campaign_kit_created' AND json_valid(details) AND json_extract(details, '$.product_id') = ? LIMIT 1"
-      ).bind(product.id).first();
-      if (existing) continue;
       const draftResponse = await handle(new Request("https://central-ia.internal/affiliates/campaign-kit", {
         method: "POST",
         headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ product_id: product.id, platform: "instagram", variation_index: 1, idempotency_key: "affiliate-campaign:" + product.id + ":instagram:1" })
+        body: JSON.stringify({ product_id: product.id, platform: "instagram", variation_index: 1, idempotency_key: "affiliate-campaign:" + campaignDay + ":" + product.id + ":instagram:1" })
       }), env);
       const draft = await draftResponse.json().catch(() => ({}));
       if (!draftResponse.ok || !draft.publication_draft_id) {
