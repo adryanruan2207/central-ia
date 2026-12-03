@@ -1721,9 +1721,24 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
       if (!kit) return json({ error: "Não foi possível gerar o kit agora. Tente novamente." }, 502);
       const createdAt = new Date().toISOString();
       const publicationContent = (kit + "\n\nPUBLICIDADE / LINK COMISSIONADO: este conteúdo pode gerar comissão.\nLink de afiliado cadastrado: " + item.affiliate_url).slice(0, 10000);
-      await env.DB.prepare(
-        "INSERT INTO publication_queue(id, channel, title, content, affiliate_url, scheduled_at, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, NULL, 'draft', ?, ?)"
+      const inserted = await env.DB.prepare(
+        "INSERT INTO publication_queue(id, channel, title, content, affiliate_url, scheduled_at, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, NULL, 'draft', ?, ?) ON CONFLICT(id) DO NOTHING"
       ).bind(publicationId, channel, publicationTitle, publicationContent, item.affiliate_url, createdAt, createdAt).run();
+      if (idempotency.key && Number(inserted?.meta?.changes || 0) !== 1) {
+        const existing = await env.DB.prepare(
+          "SELECT id, channel, title, affiliate_url FROM publication_queue WHERE id = ?"
+        ).bind(publicationId).first();
+        if (!existing || existing.channel !== channel || existing.title !== publicationTitle ||
+            (existing.affiliate_url || null) !== (item.affiliate_url || null)) {
+          return json({ error: "Esta chave de idempotência já foi usada com dados diferentes." }, 409);
+        }
+        return json({
+          kit_id: kitId, publication_draft_id: existing.id, product_id: item.id, product: item.name,
+          platform, variation_index: variationIndex, creative_angle: creativeAngle,
+          affiliate_url: item.affiliate_url, created_at: null, status: "draft_ready_for_automation",
+          duplicate: true, notice: "Campanha já registrada; rascunho existente preservado. Nenhuma publicação externa foi feita."
+        }, 200);
+      }
       await record(env, "affiliate_campaign_kit_created", JSON.stringify({
         kit_id: kitId, publication_id: publicationId, product_id: item.id, product: item.name, marketplace: item.marketplace,
         platform, variation_index: variationIndex, creative_angle: creativeAngle, commission_rate: Number(item.commission_rate), created_at: createdAt, kit
