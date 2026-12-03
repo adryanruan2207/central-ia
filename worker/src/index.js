@@ -1723,7 +1723,7 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
       const createdAt = new Date().toISOString();
       const publicationContent = (kit + "\n\nPUBLICIDADE / LINK COMISSIONADO: este conteúdo pode gerar comissão.\nLink de afiliado cadastrado: " + item.affiliate_url).slice(0, 10000);
       await env.DB.prepare(
-        "INSERT OR IGNORE INTO publication_queue(id, channel, title, content, affiliate_url, scheduled_at, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, NULL, 'draft', ?, ?)"
+        "INSERT INTO publication_queue(id, channel, title, content, affiliate_url, scheduled_at, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, NULL, 'draft', ?, ?)"
       ).bind(publicationId, channel, publicationTitle, publicationContent, item.affiliate_url, createdAt, createdAt).run();
       await record(env, "affiliate_campaign_kit_created", JSON.stringify({
         kit_id: kitId, publication_id: publicationId, product_id: item.id, product: item.name, marketplace: item.marketplace,
