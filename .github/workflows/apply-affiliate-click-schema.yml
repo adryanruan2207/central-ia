@@ -32,7 +32,9 @@ jobs:
           test -n "$CLOUDFLARE_ACCOUNT_ID" || (echo "Missing CLOUDFLARE_ACCOUNT_ID" && exit 1)
       - name: Apply idempotent click attribution schema
         working-directory: worker
-        run: wrangler d1 execute central-ia-db --remote --file=migrations/0023_affiliate_click_attribution.sql
+        run: |
+          wrangler d1 execute central-ia-db --remote --file=migrations/0023_affiliate_click_attribution.sql
+          wrangler d1 execute central-ia-db --remote --file=migrations/0024_affiliate_conversion_events.sql
       - name: Verify click attribution tables and indexes
         working-directory: worker
         run: |
