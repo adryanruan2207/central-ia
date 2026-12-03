@@ -577,7 +577,7 @@ test("comissões afiliadas exigem referência HTTPS de fonte oficial antes de li
   const kit = worker.slice(kitStart, kitEnd);
   assert.match(kit, /commission_source_url/);
   assert.match(kit, /fonte oficial da comissão/);
-  const cronStart = worker.indexOf("Produção autônoma de até 9 rascunhos por dia");
+  const cronStart = worker.indexOf("Produção autônoma de até 3 rascunhos por dia");
   const cronEnd = worker.indexOf("Processa no máximo uma tarefa segura por ciclo", cronStart);
   const cron = worker.slice(cronStart, cronEnd);
   assert.match(cron, /commission_source_url LIKE 'https:\/\/%'/);
