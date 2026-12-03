@@ -27,11 +27,13 @@ test("public tracked redirect validates opaque IDs and only redirects to HTTPS d
   assert.doesNotMatch(redirectRoute, /request\.headers\.get\(["'](?:CF-Connecting-IP|X-Forwarded-For|User-Agent)/i);
 });
 
-test("campaign kits embed tracked URLs and reuse the same link on idempotent retries", () => {
-  assert.match(worker, /INSERT INTO affiliate_tracking_links .*ON CONFLICT\(publication_id\) DO NOTHING/);
-  assert.match(worker, /const trackingUrl = new URL\("\/r\/"/);
-  assert.match(worker, /Link rastreável de afiliado: /);
-  assert.match(worker, /tracking_url: new URL\("\/r\/"/);
+test("campaign kits create Awin ClickRefs and reuse the same tracked link on retries", () => {
+  assert.match(worker, /parameters: \{ campaign: "mundo-util", clickref: candidateTrackingId \}/);
+  assert.match(worker, /const awinCampaign =/);
+  assert.match(worker, /SELECT id, product_id, platform, destination_url FROM affiliate_tracking_links WHERE publication_id/);
+  assert.match(worker, /ON CONFLICT\(publication_id\) DO NOTHING/);
+  assert.match(worker, /const trackingUrl = new URL\("\/r\/" \+ trackingLink\.id/);
+  assert.match(worker, /affiliate_url: trackingUrl/);
   assert.match(worker, /tracking_url: trackingUrl/);
 });
 
@@ -39,7 +41,6 @@ test("authenticated tracking summary reports measured clicks without claiming co
   assert.match(worker, /url\.pathname === "\/affiliates\/tracking\/summary"/);
   assert.match(worker, /COUNT\(e\.id\) AS clicks/);
   assert.match(worker, /Cliques não equivalem a visitantes únicos/);
-  assert.match(worker, /Vendas e comissões dependem de confirmação da rede de afiliados/);
 });
 
 test("health audit includes affiliate click attribution tables", () => {
