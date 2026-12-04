@@ -1,4 +1,4 @@
-name: Migrações D1 de produção (plano e aplicação controlada)
+name: Diagnóstico somente leitura do D1 de produção
 
 on:
   workflow_dispatch:
