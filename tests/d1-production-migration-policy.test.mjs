@@ -63,6 +63,7 @@ test("D1 diagnostic reads existing history without initializing it and productio
   const apply = jobBlock(manual, "apply");
 
   assert.match(triggers, /workflow_dispatch/);
+  assert.doesNotMatch(triggers, /inputs:/, "diagnostic workflow must not offer an apply mode");
   for (const event of ["push", "pull_request", "schedule", "workflow_run", "repository_dispatch", "workflow_call"]) {
     assert.doesNotMatch(triggers, new RegExp("(^|\\n)\\s*" + event + "\\s*:"));
   }
