@@ -94,3 +94,25 @@ export function normalizeAwinProductRows(input) {
   }).filter(product => /^\d+$/.test(product.productId) && product.title &&
     /^https:\/\//i.test(product.productUrl) && /^https:\/\//i.test(product.affiliateUrl));
 }
+
+export function buildAwinFeedListUrl(publisherId, dataFeedKey) {
+  const publisher = String(publisherId || "");
+  const key = String(dataFeedKey || "");
+  if (!/^\d+$/.test(publisher) || !/^[A-Za-z0-9_-]{8,256}$/.test(key)) {
+    throw new Error("Publisher ID ou Data Feed key inválido.");
+  }
+  return "https://ui.awin.com/productdata-darwin-download/publisher/" +
+    encodeURIComponent(publisher) + "/" + encodeURIComponent(key) + "/1/feedList";
+}
+
+export function isTrustedAwinProductFeedUrl(value) {
+  try {
+    const url = new URL(String(value || ""));
+    return url.protocol === "https:" &&
+      url.hostname === "productdata.awin.com" &&
+      url.pathname.startsWith("/datafeed/download/apikey/") &&
+      url.username === "" && url.password === "";
+  } catch {
+    return false;
+  }
+}
