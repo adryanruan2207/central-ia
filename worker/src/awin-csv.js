@@ -101,7 +101,8 @@ export function normalizeAwinProductRows(input) {
       const affiliate = new URL(product.affiliateUrl);
       return affiliate.protocol === "https:" && ["awin1.com", "www.awin1.com", "awin.com", "www.awin.com"].includes(affiliate.hostname.toLowerCase());
     } catch { return false; }
-  });}
+  });
+}
 
 export function buildAwinFeedListUrl(publisherId, dataFeedKey) {
   const publisher = String(publisherId || "");
