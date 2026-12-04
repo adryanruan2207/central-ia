@@ -73,6 +73,7 @@ jobs:
       - name: Capture proposed patch
         if: always()
         run: |
+          git add -N -- .
           git diff --binary > gemini-changes.patch
           git status --short > gemini-status.txt
           git diff --check
