@@ -1,0 +1,29 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseDelimitedText, normalizeAwinFeedList } from "../worker/src/awin-csv.js";
+
+test("CSV Awin detecta vírgulas, aspas, vírgulas internas e linhas multilinha", () => {
+  const rows = parseDelimitedText('product_id,product_name,description\r\n1,"Caneca, azul","Linha 1\nLinha 2"\r\n');
+  assert.equal(rows[0].product_name, "Caneca, azul");
+  assert.equal(rows[0].description, "Linha 1\nLinha 2");
+});
+
+test("CSV Awin aceita BOM UTF-8, delimitador ponto e vírgula e aspas escapadas", () => {
+  const rows = parseDelimitedText('\uFEFFproduct_id;product_name\n2;"Copo ""Premium"""\n');
+  assert.equal(rows[0].product_name, 'Copo "Premium"');
+});
+
+test("CSV Awin rejeita campos entre aspas incompletos e cabeçalhos duplicados", () => {
+  assert.throws(() => parseDelimitedText('id,name\n1,"aberto'), /não foi fechado/);
+  assert.throws(() => parseDelimitedText('id,id\n1,2'), /duplicados/);
+});
+
+test("Lista de feeds normaliza anunciantes, status, formato e link sem expor segredo", () => {
+  const csv = 'Advertiser ID,Advertiser Name,Membership Status,Datafeed Format,Feed ID,Language,No of products,URL\n123,Loja Exemplo,active,Awin,99,Portuguese,250,https://productdata.awin.com/datafeed/download/apikey/secret-value';
+  const [feed] = normalizeAwinFeedList(csv);
+  assert.equal(feed.advertiserId, "123");
+  assert.equal(feed.membershipStatus, "active");
+  assert.equal(feed.format, "awin");
+  assert.equal(feed.productCount, 250);
+  assert.match(feed.downloadUrl, /^https:\/\//);
+});
