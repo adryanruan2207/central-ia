@@ -33,14 +33,14 @@ function jobBlock(source, job) {
 
 test("every workflow that writes to D1 is manual, serialized, and production-gated", async () => {
   const names = await readdir(workflowsDir);
-  const workflows = await Promise.all(names.filter((name) => /\\.ya?ml$/.test(name)).map(async (name) => ({
+  const workflows = await Promise.all(names.filter((name) => /\.ya?ml$/.test(name)).map(async (name) => ({
     name,
     source: await readFile(new URL(name, workflowsDir), "utf8")
   })));
 
   const writers = workflows.filter(({ source }) =>
-    /wrangler\\s+d1\\s+migrations\\s+apply/.test(source) ||
-    /wrangler\\s+d1\\s+execute[\\s\\S]*?(?:--file|--command)/.test(source)
+    /wrangler\s+d1\\s+migrations\\s+apply/.test(source) ||
+    /wrangler\s+d1\\s+execute[\s\S]*?(?:--file|--command)/.test(source)
   );
 
   assert.ok(writers.length > 0, "a controlled D1 migration workflow must exist");
@@ -52,7 +52,7 @@ test("every workflow that writes to D1 is manual, serialized, and production-gat
       assert.doesNotMatch(triggers, new RegExp("\\[" + event + "(?:,|\\])"), name + " must not use inline " + event + " trigger");
     }
     assert.match(source, /concurrency:/, name + " must serialize D1 writes");
-    assert.match(source, /environment:\\s*production/, name + " must use production environment");
+    assert.match(source, /environment:\s*production/, name + " must use production environment");
   }
 });
 
@@ -71,13 +71,13 @@ test("D1 diagnostic reads existing history without initializing it and productio
   assert.match(plan, /SELECT id, name, applied_at FROM d1_migrations ORDER BY id/);
   assert.doesNotMatch(plan, /wrangler d1 migrations list/);
   assert.doesNotMatch(plan, /wrangler d1 migrations apply/);
-  assert.match(plan, /PRAGMA table_info\\(\\$table\\)/);
+  assert.match(plan, /PRAGMA table_info\(\$table\)/);
   for (const table of ["tasks", "affiliate_products", "publication_queue", "instagram_integrations"]) assert.ok(plan.includes(table));
-  assert.match(apply, /if:\\s*\\$\\{\\{\\s*false\\s*\\}\\}/);
-  assert.match(apply, /needs:\\s*plan/);
-  assert.match(apply, /environment:\\s*production/);
+  assert.match(apply, /if:\s*\$\{\{\s*false\s*\}\}/);
+  assert.match(apply, /needs:\s*plan/);
+  assert.match(apply, /environment:\s*production/);
   assert.match(apply, /CLOUDFLARE_D1_WRITE_API_TOKEN/);
   assert.match(apply, /wrangler d1 migrations apply central-ia-db --remote/);
-  assert.match(apply, /Verify production schema after migration \\(read-only\\)/);
+  assert.match(apply, /Verify production schema after migration \(read-only\)/);
   assert.match(apply, /CLOUDFLARE_D1_READONLY_API_TOKEN/);
 });
