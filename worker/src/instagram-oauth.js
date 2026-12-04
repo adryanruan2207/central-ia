@@ -40,6 +40,23 @@ async function decryptToken(encryptedValue, env) {
   return new TextDecoder().decode(clear);
 }
 
+export async function getInstagramPublishingConnection(env) {
+  if (!env.DB || !(await encryptionKey(env))) return { enabled: false, reason: "configuration_required" };
+  let row;
+  try {
+    row = await env.DB.prepare("SELECT instagram_user_id, username, encrypted_access_token, scopes_json, token_expires_at, auto_publish_enabled FROM instagram_integrations WHERE platform = 'instagram' LIMIT 1").first();
+  } catch { return { enabled: false, reason: "migration_required" }; }
+  if (!row || Number(row.auto_publish_enabled) !== 1) return { enabled: false, reason: "account_opt_in_required" };
+  const scopes = (() => { try { const parsed = JSON.parse(row.scopes_json || "[]"); return Array.isArray(parsed) ? parsed : []; } catch { return []; } })();
+  if (!REQUIRED_SCOPES.every(scope => scopes.includes(scope))) return { enabled: false, reason: "required_scope_missing" };
+  if (Date.parse(row.token_expires_at || "") <= Date.now()) return { enabled: false, reason: "token_expired" };
+  try {
+    const accessToken = await decryptToken(row.encrypted_access_token, env);
+    if (!accessToken) return { enabled: false, reason: "token_unavailable" };
+    return { enabled: true, instagram_user_id: row.instagram_user_id, username: row.username, access_token: accessToken };
+  } catch { return { enabled: false, reason: "token_decryption_failed" }; }
+}
+
 export async function refreshInstagramTokenIfDue(env, nowMs = Date.now()) {
   if (!env.DB || !(await encryptionKey(env))) return { status: "configuration_required", reason: "encryption_key_missing" };
   let row;
@@ -115,7 +132,7 @@ async function credentialsReady(env) {
 async function readConnection(env) {
   try {
     return await env.DB.prepare(
-      "SELECT instagram_user_id, username, scopes_json, token_expires_at, connected_at, updated_at FROM instagram_integrations WHERE platform = 'instagram' LIMIT 1"
+      "SELECT instagram_user_id, username, scopes_json, token_expires_at, connected_at, updated_at, auto_publish_enabled FROM instagram_integrations WHERE platform = 'instagram' LIMIT 1"
     ).first();
   } catch { return null; }
 }
@@ -186,7 +203,7 @@ export async function handleInstagramOAuthRoute(request, env, url, sessionToken 
       const connection = await exchangeCode(code, env);
       const encryptedToken = await encryptToken(connection.token, env);
       await env.DB.prepare(
-        "INSERT INTO instagram_integrations(platform, instagram_user_id, username, encrypted_access_token, scopes_json, token_expires_at, token_issued_at, connected_at, updated_at) VALUES ('instagram', ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(platform) DO UPDATE SET instagram_user_id = excluded.instagram_user_id, username = excluded.username, encrypted_access_token = excluded.encrypted_access_token, scopes_json = excluded.scopes_json, token_expires_at = excluded.token_expires_at, token_issued_at = excluded.token_issued_at, connected_at = excluded.connected_at, updated_at = excluded.updated_at"
+        "INSERT INTO instagram_integrations(platform, instagram_user_id, username, encrypted_access_token, scopes_json, token_expires_at, token_issued_at, connected_at, updated_at) VALUES ('instagram', ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(platform) DO UPDATE SET instagram_user_id = excluded.instagram_user_id, username = excluded.username, encrypted_access_token = excluded.encrypted_access_token, scopes_json = excluded.scopes_json, token_expires_at = excluded.token_expires_at, token_issued_at = excluded.token_issued_at, connected_at = excluded.connected_at, updated_at = excluded.updated_at, auto_publish_enabled = 0"
       ).bind(connection.instagramUserId, connection.username, encryptedToken, JSON.stringify(connection.scopes), connection.expiresAt, now, now, now).run();
       await env.DB.prepare("INSERT INTO activity_log(event, details, created_at) VALUES (?, ?, ?)")
         .bind("instagram_oauth_connected", JSON.stringify({ instagram_user_id: connection.instagramUserId, username: connection.username, scopes: connection.scopes, token_expires_at: connection.expiresAt }), now).run();
@@ -197,6 +214,29 @@ export async function handleInstagramOAuthRoute(request, env, url, sessionToken 
   }
 
   if (!env.DB) return json({ error: "Banco D1 não configurado." }, 503);
+
+  if (url.pathname === "/integrations/instagram/auto-publish" && request.method === "POST") {
+    let body;
+    try { body = await request.json(); } catch { return json({ error: "JSON inválido." }, 400); }
+    if (typeof body.enabled !== "boolean") return json({ error: "Informe enabled como verdadeiro ou falso." }, 400);
+    let connection;
+    try {
+      connection = await env.DB.prepare("SELECT instagram_user_id, scopes_json, token_expires_at FROM instagram_integrations WHERE platform = 'instagram' LIMIT 1").first();
+      await env.DB.prepare("SELECT auto_publish_enabled FROM instagram_integrations LIMIT 0").all();
+    } catch { return json({ error: "A migração 0026 ainda não foi aplicada." }, 503); }
+    if (!connection) return json({ error: "Conecte primeiro a conta profissional do Instagram." }, 409);
+    if (body.enabled) {
+      const scopes = (() => { try { const parsed = JSON.parse(connection.scopes_json || "[]"); return Array.isArray(parsed) ? parsed : []; } catch { return []; } })();
+      if (!REQUIRED_SCOPES.every(scope => scopes.includes(scope))) return json({ error: "A conta não concedeu as permissões mínimas de publicação. Reconecte a conta." }, 409);
+      if (Date.parse(connection.token_expires_at || "") <= Date.now()) return json({ error: "A conexão expirou. Reconecte a conta antes de ativar." }, 409);
+    }
+    const now = new Date().toISOString();
+    await env.DB.prepare("UPDATE instagram_integrations SET auto_publish_enabled = ?, updated_at = ? WHERE platform = 'instagram'")
+      .bind(body.enabled ? 1 : 0, now).run();
+    await env.DB.prepare("INSERT INTO activity_log(event, details, created_at) VALUES (?, ?, ?)")
+      .bind("instagram_auto_publish_setting_changed", JSON.stringify({ enabled: body.enabled, instagram_user_id: connection.instagram_user_id }), now).run();
+    return json({ enabled: body.enabled, message: body.enabled ? "Publicação automática habilitada para a conta comercial. Cada postagem agendada não exigirá nova confirmação." : "Publicação automática pausada. Nenhum conteúdo novo será enviado." });
+  }
 
   if (url.pathname === "/integrations/instagram/readiness" && request.method === "GET") {
     const configured = await credentialsReady(env);
@@ -214,7 +254,8 @@ export async function handleInstagramOAuthRoute(request, env, url, sessionToken 
       stage: "oauth_foundation",
       oauth_implemented: true,
       authorization_available: configured && stateTableReady,
-      publication_enabled: false,
+      publication_enabled: Boolean(connection?.auto_publish_enabled),
+      auto_publish_enabled: Boolean(connection?.auto_publish_enabled),
       connected: Boolean(connection?.instagram_user_id),
       account: connection ? { id: connection.instagram_user_id, username: connection.username, token_expires_at: connection.token_expires_at, connected_at: connection.connected_at, scopes: (() => { try { return JSON.parse(connection.scopes_json || "[]"); } catch { return []; } })() } : null,
       credentials: {
@@ -224,7 +265,7 @@ export async function handleInstagramOAuthRoute(request, env, url, sessionToken 
       },
       missing_configuration: missing,
       redirect_uri: REDIRECT_URI,
-      message: connection ? "Conta profissional conectada. Publicação externa continua desativada." : "OAuth implementado; a autorização depende da configuração do aplicativo Meta."
+      message: connection ? (connection.auto_publish_enabled ? "Publicação automática ativada para a conta comercial." : "Conta profissional conectada. Ative a publicação automática uma única vez para permitir o envio programado.") : "OAuth implementado; a autorização depende da configuração do aplicativo Meta."
     });
   }
 
