@@ -48,3 +48,8 @@ test("lista CSV rejeita URLs que não pertencem ao host oficial", () => {
   assert.equal(rows.length, 1);
   assert.equal(rows[0].advertiserId, "123");
 });
+
+test("aceita feed sem coluna de status quando o anunciante consta como ACTIVE no banco", () => {
+  const selected = selectAwinStandardFeed([feed({ membershipStatus: "" })], ["123"], "pt_BR");
+  assert.equal(selected.advertiserId, "123");
+});
