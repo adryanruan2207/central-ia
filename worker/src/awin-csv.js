@@ -79,7 +79,7 @@ export function normalizeAwinProductRows(input) {
     const rawPrice = value(row, "search_price", "price", "display_price");
     const normalizedPrice = rawPrice.replace(/[^0-9,.-]/g, "");
     const parsedPrice = normalizedPrice.includes(",") && normalizedPrice.includes(".")
-      ? Number(normalizedPrice.lastIndexOf(",") > normalizedPrice.lastIndexOf(".") ? normalizedPrice.replace(/\\./g, "").replace(",", ".") : normalizedPrice.replace(/,/g, ""))
+      ? Number(normalizedPrice.lastIndexOf(",") > normalizedPrice.lastIndexOf(".") ? normalizedPrice.replace(/\./g, "").replace(",", ".") : normalizedPrice.replace(/,/g, ""))
       : Number(normalizedPrice.replace(",", "."));
     return {
       productId: value(row, "product_id", "aw_product_id", "pid", "merchant_product_id"),
@@ -95,8 +95,13 @@ export function normalizeAwinProductRows(input) {
       availability: value(row, "in_stock", "instock", "number_available").slice(0, 40) || null,
       gtin: value(row, "ean", "gtin", "upc", "isbn", "mpn").slice(0, 32) || null
     };
-  }).filter(product => /^\d+$/.test(product.productId) && product.title &&
-    /^https:\/\//i.test(product.productUrl) && /^https:\/\//i.test(product.affiliateUrl));
+  }).filter(product => {
+    if (!/^\\d+$/.test(product.productId) || !product.title || !/^https:\\/\\//i.test(product.productUrl)) return false;
+    try {
+      const affiliate = new URL(product.affiliateUrl);
+      return affiliate.protocol === "https:" && ["awin1.com", "www.awin1.com", "awin.com", "www.awin.com"].includes(affiliate.hostname.toLowerCase());
+    } catch { return false; }
+  });
 }
 
 export function buildAwinFeedListUrl(publisherId, dataFeedKey) {
