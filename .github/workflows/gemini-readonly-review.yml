@@ -1,6 +1,9 @@
 name: Gemini Read-Only Review
 
 on:
+  push:
+    branches:
+      - integration/gemini-readonly-review
   workflow_dispatch:
 
 permissions:
