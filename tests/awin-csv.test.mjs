@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseDelimitedText, normalizeAwinFeedList } from "../worker/src/awin-csv.js";
+import { parseDelimitedText, normalizeAwinFeedList, normalizeAwinProductRows } from "../worker/src/awin-csv.js";
 
 test("CSV Awin detecta vírgulas, aspas, vírgulas internas e linhas multilinha", () => {
   const rows = parseDelimitedText('product_id,product_name,description\r\n1,"Caneca, azul","Linha 1\nLinha 2"\r\n');
@@ -26,4 +26,14 @@ test("Lista de feeds normaliza anunciantes, status, formato e link sem expor seg
   assert.equal(feed.format, "awin");
   assert.equal(feed.productCount, 250);
   assert.match(feed.downloadUrl, /^https:\/\//);
+});
+
+test("Produtos CSV Awin normalizam preço, moeda, imagem e deep link rastreável", () => {
+  const csv = 'product_id,product_name,description,merchant_deep_link,aw_deep_link,merchant_image_url,search_price,currency,brand_name\\n987,Cafeteira,Modelo 2,"https://loja.example/p/987","https://www.awin1.com/cread.php?awinmid=1&awinaffid=2","https://img.example/987.jpg",249.90,BRL,Marca';
+  const [product] = normalizeAwinProductRows(csv);
+  assert.equal(product.productId, "987");
+  assert.equal(product.title, "Cafeteira");
+  assert.equal(product.price, 249.9);
+  assert.equal(product.currency, "BRL");
+  assert.equal(product.affiliateUrl, "https://www.awin1.com/cread.php?awinmid=1&awinaffid=2");
 });
