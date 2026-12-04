@@ -60,7 +60,7 @@ let hotmartAccessTokenCache = null;
 async function getHotmartAccessToken(env) {
   const clientId = String(env.HOTMART_CLIENT_ID || "");
   const clientSecret = String(env.HOTMART_CLIENT_SECRET || "");
-  const basicToken = String(env.HOTMART_BASIC_TOKEN || "");
+  const basicToken = String(env.HOTMART_BASIC_TOKEN || "").trim().replace(/^Basic\\s+/i, "");
   if (!clientId || !clientSecret || !basicToken) {
     return { ok: false, missing: [
       !clientId ? "HOTMART_CLIENT_ID" : null,
