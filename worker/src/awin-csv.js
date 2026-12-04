@@ -77,7 +77,10 @@ export function normalizeAwinProductRows(input) {
   };
   return rows.map(row => {
     const rawPrice = value(row, "search_price", "price", "display_price");
-    const parsedPrice = Number(rawPrice.replace(/[^0-9,.-]/g, "").replace(",", "."));
+    const normalizedPrice = rawPrice.replace(/[^0-9,.-]/g, "");
+    const parsedPrice = normalizedPrice.includes(",") && normalizedPrice.includes(".")
+      ? Number(normalizedPrice.lastIndexOf(",") > normalizedPrice.lastIndexOf(".") ? normalizedPrice.replace(/\\./g, "").replace(",", ".") : normalizedPrice.replace(/,/g, ""))
+      : Number(normalizedPrice.replace(",", "."));
     return {
       productId: value(row, "product_id", "aw_product_id", "pid", "merchant_product_id"),
       title: value(row, "product_name", "name", "title").slice(0, 160),
@@ -89,7 +92,8 @@ export function normalizeAwinProductRows(input) {
       currency: value(row, "currency", "deal_currency").toUpperCase() || null,
       brand: value(row, "brand_name", "brand").slice(0, 100) || null,
       category: value(row, "merchant_category", "category", "merchant_product_category_path").slice(0, 240) || null,
-      availability: value(row, "in_stock", "instock", "number_available").slice(0, 40) || null
+      availability: value(row, "in_stock", "instock", "number_available").slice(0, 40) || null,
+      gtin: value(row, "ean", "gtin", "upc", "isbn", "mpn").slice(0, 32) || null
     };
   }).filter(product => /^\d+$/.test(product.productId) && product.title &&
     /^https:\/\//i.test(product.productUrl) && /^https:\/\//i.test(product.affiliateUrl));
