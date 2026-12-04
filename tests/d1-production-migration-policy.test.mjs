@@ -56,7 +56,7 @@ test("every workflow that writes to D1 is manual, serialized, and production-gat
   }
 });
 
-test("D1 plan is read-only and apply is separately gated by plan, main, confirmation, and production", async () => {
+test("D1 plan is read-only and production apply remains fail-closed until schema reconciliation", async () => {
   const manual = await readFile(new URL("apply-d1-migrations-manual.yml", workflowsDir), "utf8");
   const triggers = topLevelBlock(manual, "on");
   const plan = jobBlock(manual, "plan");
@@ -71,10 +71,8 @@ test("D1 plan is read-only and apply is separately gated by plan, main, confirma
   assert.doesNotMatch(plan, /wrangler d1 migrations apply/);
   assert.match(plan, /PRAGMA table_info\(\$table\)/);
   for (const table of ["tasks", "affiliate_products", "publication_queue", "instagram_integrations"]) assert.ok(plan.includes(table));
+  assert.match(apply, /if:\s*\$\{\{\s*false\s*\}\}/);
   assert.match(apply, /needs:\s*plan/);
-  assert.match(apply, /github\.ref == 'refs\/heads\/main'/);
-  assert.match(apply, /inputs\.mode == 'apply'/);
-  assert.match(apply, /inputs\.confirm == 'APLICAR'/);
   assert.match(apply, /environment:\s*production/);
   assert.match(apply, /CLOUDFLARE_D1_WRITE_API_TOKEN/);
   assert.match(apply, /wrangler d1 migrations apply central-ia-db --remote/);
