@@ -4104,6 +4104,9 @@ export default {
       if (Number(promotedProducts?.meta?.changes || 0) > 0) {
         await record(env, "affiliate_products_auto_ready", JSON.stringify({ count: promotedProducts.meta.changes, checked_at: now, rule: "approved_awin_program_https_links_fresh_official_commission_verification" }));
       }
+      // Fluxo legado mantido apenas para compatibilidade e testes históricos.
+      // Fica DESATIVADO por padrão: o único agendador ativo é createNextAffiliateCampaignDraft.
+      if (env.LEGACY_AFFILIATE_DRAFTS_ENABLED === "true") {
       const campaignDay = getBrazilianContentDateKey(new Date(now));
       const campaignPrefix = "CENTRAL IA AUTO • " + campaignDay + " •";
       const campaignCountRow = await env.DB.prepare(
@@ -4221,6 +4224,8 @@ export default {
         } catch (error) {
           await record(env, "autonomous_affiliate_draft_failed", String(error?.message || "Falha ao gerar rascunho automático").slice(0, 300));
         }
+      }
+
       }
 
       // Processa no máximo uma tarefa segura por ciclo para controlar custos e carga.

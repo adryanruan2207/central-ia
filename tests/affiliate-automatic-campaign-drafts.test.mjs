@@ -47,3 +47,12 @@ test("Automatic affiliate draft insert safely ignores a concurrent insert with t
   assert.match(insert, /makeIdempotentId\("publication", publicationKey\)/);
   assert.match(insert, /INSERT INTO publication_queue[\s\S]*ON CONFLICT\(id\) DO NOTHING/);
 });
+
+
+test("The legacy direct-draft scheduler is disabled unless explicitly enabled", () => {
+  assert.match(worker, /createNextAffiliateCampaignDraft\(env, now\)/);
+  assert.match(worker, /if \(env\.LEGACY_AFFILIATE_DRAFTS_ENABLED === "true"\)/);
+  assert.match(worker, /160 \* 60 \* 1000/);
+  assert.match(worker, /campaign-readiness/);
+  assert.match(worker, /campaign-kit/);
+});
