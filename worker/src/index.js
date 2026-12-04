@@ -3368,42 +3368,76 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
     const partnership = await env.DB.prepare("SELECT advertiser_name FROM awin_advertisers WHERE publisher_id = ? AND advertiser_id = ? AND partnership_status = 'ACTIVE' LIMIT 1").bind(String(env.AWIN_PUBLISHER_ID), advertiserId).first();
     if (!partnership) return json({ error: "Feed bloqueado: anunciante sem parceria ACTIVE confirmada no cache Awin." }, 409);
     try {
-      const feedUrl = "https://api.awin.com/publishers/" + encodeURIComponent(String(env.AWIN_PUBLISHER_ID)) + "/awinfeeds/download/" + encodeURIComponent(advertiserId + "-retail-" + locale + ".jsonl");
-      const response = await fetch(feedUrl, { headers: { "Authorization": "Bearer " + env.AWIN_API_TOKEN, "Accept": "application/json" }, signal: AbortSignal.timeout(30000) });
-      if (!response.ok) return json({ error: response.status === 401 ? "Token Awin inválido ou expirado." : response.status === 403 ? "A Awin não concedeu acesso ao feed deste anunciante." : response.status === 404 ? "Feed não encontrado para este anunciante e idioma." : "Não foi possível baixar o feed de produtos Awin.", upstream_status: response.status }, response.status === 429 ? 429 : 502);
-      const contentLength = Number(response.headers.get("Content-Length") || 0);
-      if (contentLength > 8 * 1024 * 1024) return json({ error: "Feed acima do limite seguro de 8 MB por execução." }, 413);
-      const raw = await response.text();
-      if (raw.length > 8 * 1024 * 1024) return json({ error: "Feed acima do limite seguro de 8 MB por execução." }, 413);
-      const lines = raw.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-      if (!lines.length) return json({ error: "Feed vazio; nenhum produto foi alterado." }, 502);
-      let parsedLines;
-      try { parsedLines = lines.map(line => JSON.parse(line)); } catch { return json({ error: "Feed JSONL incompleto ou inválido; nenhum produto foi alterado." }, 502); }
-      const finalRecord = parsedLines[parsedLines.length - 1];
-      if (finalRecord && (finalRecord.error || (finalRecord.message && !finalRecord.product_details))) return json({ error: "A última linha do feed indica falha ou download incompleto; nenhum produto foi alterado." }, 502);
-      const products = [];
-      for (const item of parsedLines) {
-        const meta = item?.meta || {};
-        if (meta.advertiser_id !== undefined && String(meta.advertiser_id) !== advertiserId) return json({ error: "Feed retornou advertiser_id diferente do solicitado; nenhum produto foi alterado." }, 502);
-        const details = item?.product_details || item;
-        const basic = details?.product_basic || {};
-        const priceInfo = details?.price_and_availability || {};
-        const identifiers = details?.product_identifiers || {};
-        const productId = String(basic.id || "").trim().slice(0, 80);
-        const title = String(basic.title || "").trim().slice(0, 160);
-        const productUrl = typeof basic.link === "string" ? basic.link.trim() : "";
-        const affiliateUrl = typeof basic.aw_deep_link === "string" ? basic.aw_deep_link.trim() : "";
-        const imageUrl = typeof basic.image_link === "string" ? basic.image_link.trim() : "";
-        if (!productId || !title || !productUrl.startsWith("https://") || !affiliateUrl.startsWith("https://")) continue;
-        let price = null, currency = null;
-        const priceParts = String(priceInfo.price || "").trim().split(" ").filter(Boolean);
-        const parsedPrice = Number(String(priceParts[0] || "").replace(",", "."));
-        if (priceParts.length === 2 && /^[A-Z]{3}$/.test(priceParts[1]) && Number.isFinite(parsedPrice)) { price = parsedPrice; currency = priceParts[1]; }
-        products.push({ productId, title, description: String(basic.description || "").slice(0, 5000), productUrl, affiliateUrl,
-          imageUrl: imageUrl.startsWith("https://") ? imageUrl : null, price: Number.isFinite(price) ? price : null, currency,
-          availability: String(priceInfo.availability || "").slice(0, 40) || null,
-          brand: String(identifiers.brand || "").slice(0, 100) || null, gtin: String(identifiers.gtin || "").slice(0, 32) || null });
-        if (products.length >= 1000) break;
+      let products = [];
+      let truncated = false;
+      if (env.AWIN_DATAFEED_API_KEY) {
+        const listUrl = buildAwinFeedListUrl(String(env.AWIN_PUBLISHER_ID), env.AWIN_DATAFEED_API_KEY);
+        const listResponse = await fetch(listUrl, { headers: { "Accept": "text/csv,text/plain" }, signal: AbortSignal.timeout(30000) });
+        if (!listResponse.ok) return json({ error: "Não foi possível consultar a lista oficial de feeds Awin.", upstream_status: listResponse.status }, listResponse.status === 429 ? 429 : 502);
+        const listLength = Number(listResponse.headers.get("Content-Length") || 0);
+        if (listLength > 8 * 1024 * 1024) return json({ error: "Lista de feeds Awin acima do limite seguro de 8 MB." }, 413);
+        const listText = await listResponse.text();
+        if (new TextEncoder().encode(listText).byteLength > 8 * 1024 * 1024) return json({ error: "Lista de feeds Awin acima do limite seguro de 8 MB." }, 413);
+        let feedRows;
+        try { feedRows = parseAwinFeedListCsv(listText); }
+        catch { return json({ error: "Lista de feeds Awin inválida ou incompleta." }, 502); }
+        const selectedFeed = selectAwinStandardFeed(feedRows, [advertiserId], locale);
+        if (!selectedFeed) return json({ error: "Nenhum feed padrão Awin compatível foi encontrado para este anunciante ativo e idioma." }, 404);
+        const feedResponse = await fetch(selectedFeed.downloadUrl, { headers: { "Accept": "text/csv,text/plain" }, signal: AbortSignal.timeout(30000) });
+        if (!feedResponse.ok) return json({ error: "Não foi possível baixar o feed CSV oficial da Awin.", upstream_status: feedResponse.status }, feedResponse.status === 429 ? 429 : 502);
+        const feedLength = Number(feedResponse.headers.get("Content-Length") || 0);
+        if (feedLength > 8 * 1024 * 1024) return json({ error: "Feed CSV acima do limite seguro de 8 MB." }, 413);
+        const feedText = await feedResponse.text();
+        if (new TextEncoder().encode(feedText).byteLength > 8 * 1024 * 1024) return json({ error: "Feed CSV acima do limite seguro de 8 MB." }, 413);
+        let normalized;
+        try { normalized = normalizeAwinProductRows(feedText); }
+        catch { return json({ error: "Feed CSV inválido ou incompleto; nenhum produto foi alterado." }, 502); }
+        products = normalized.filter(product => {
+          const category = String(product.category || "").toLowerCase();
+          return !/(adult|erotic|sex toy|porn|alcohol|liquor|beer|wine|tobacco|cigarette|vape|nicotine|gambling|casino|firearm|weapon|ammunition|cannabis|marijuana|\bcbd\b|\bthc\b)/i.test(category);
+        }).slice(0, 1000).map(product => ({
+          ...product,
+          imageUrl: product.imageUrl && /^https:\/\//i.test(product.imageUrl) ? product.imageUrl : null
+        }));
+        truncated = normalized.length > products.length || normalized.length > 1000;
+      } else {
+        const feedUrl = "https://api.awin.com/publishers/" + encodeURIComponent(String(env.AWIN_PUBLISHER_ID)) + "/awinfeeds/download/" + encodeURIComponent(advertiserId + "-retail-" + locale + ".jsonl");
+        const response = await fetch(feedUrl, { headers: { "Authorization": "Bearer " + env.AWIN_API_TOKEN, "Accept": "application/json" }, signal: AbortSignal.timeout(30000) });
+        if (!response.ok) return json({ error: response.status === 401 ? "Token Awin inválido ou expirado." : response.status === 403 ? "A Awin não concedeu acesso ao feed deste anunciante." : response.status === 404 ? "Feed não encontrado para este anunciante e idioma." : "Não foi possível baixar o feed de produtos Awin.", upstream_status: response.status }, response.status === 429 ? 429 : 502);
+        const contentLength = Number(response.headers.get("Content-Length") || 0);
+        if (contentLength > 8 * 1024 * 1024) return json({ error: "Feed acima do limite seguro de 8 MB por execução." }, 413);
+        const raw = await response.text();
+        if (new TextEncoder().encode(raw).byteLength > 8 * 1024 * 1024) return json({ error: "Feed acima do limite seguro de 8 MB por execução." }, 413);
+        const lines = raw.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+        if (!lines.length) return json({ error: "Feed vazio; nenhum produto foi alterado." }, 502);
+        let parsedLines;
+        try { parsedLines = lines.map(line => JSON.parse(line)); } catch { return json({ error: "Feed JSONL incompleto ou inválido; nenhum produto foi alterado." }, 502); }
+        const finalRecord = parsedLines[parsedLines.length - 1];
+        if (finalRecord && (finalRecord.error || (finalRecord.message && !finalRecord.product_details))) return json({ error: "A última linha do feed indica falha ou download incompleto; nenhum produto foi alterado." }, 502);
+        for (const item of parsedLines) {
+          const meta = item?.meta || {};
+          if (meta.advertiser_id !== undefined && String(meta.advertiser_id) !== advertiserId) return json({ error: "Feed retornou advertiser_id diferente do solicitado; nenhum produto foi alterado." }, 502);
+          const details = item?.product_details || item;
+          const basic = details?.product_basic || {};
+          const priceInfo = details?.price_and_availability || {};
+          const identifiers = details?.product_identifiers || {};
+          const productId = String(basic.id || "").trim().slice(0, 80);
+          const title = String(basic.title || "").trim().slice(0, 160);
+          const productUrl = typeof basic.link === "string" ? basic.link.trim() : "";
+          const affiliateUrl = typeof basic.aw_deep_link === "string" ? basic.aw_deep_link.trim() : "";
+          const imageUrl = typeof basic.image_link === "string" ? basic.image_link.trim() : "";
+          if (!productId || !title || !productUrl.startsWith("https://") || !affiliateUrl.startsWith("https://")) continue;
+          let price = null, currency = null;
+          const priceParts = String(priceInfo.price || "").trim().split(" ").filter(Boolean);
+          const parsedPrice = Number(String(priceParts[0] || "").replace(",", "."));
+          if (priceParts.length === 2 && /^[A-Z]{3}$/.test(priceParts[1]) && Number.isFinite(parsedPrice)) { price = parsedPrice; currency = priceParts[1]; }
+          products.push({ productId, title, description: String(basic.description || "").slice(0, 5000), productUrl, affiliateUrl,
+            imageUrl: imageUrl.startsWith("https://") ? imageUrl : null, price: Number.isFinite(price) ? price : null, currency,
+            availability: String(priceInfo.availability || "").slice(0, 40) || null,
+            brand: String(identifiers.brand || "").slice(0, 100) || null, gtin: String(identifiers.gtin || "").slice(0, 32) || null });
+          if (products.length >= 1000) break;
+        }
+        truncated = parsedLines.length > products.length || products.length >= 1000;
       }
       if (!products.length) return json({ error: "Nenhum produto com link original e deep link HTTPS válido foi encontrado; nenhum dado foi gravado." }, 422);
       const syncedAt = new Date().toISOString();
@@ -3483,7 +3517,6 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
         await env.DB.batch(researchLogStatements.slice(i, i + 100));
         if (commissionLogStatements.length) await env.DB.batch(commissionLogStatements.slice(i, i + 100));
       }
-      const truncated = parsedLines.length > products.length || products.length >= 1000;
       await record(env, "awin_product_feed_sync_success", JSON.stringify({ advertiser_id: advertiserId, advertiser_name: partnership.advertiser_name, locale, products_saved: products.length, truncated, synced_at: syncedAt }));
       return json({ synced: true, advertiser_id: advertiserId, advertiser_name: partnership.advertiser_name, locale, products_saved: products.length, affiliate_products_imported: affiliateProductStatements.length, commission_group_applied: singleEligibleGroup ? String(singleEligibleGroup.group_id) : null, commission_ambiguous: !singleEligibleGroup, truncated, synced_at: syncedAt, notice: singleEligibleGroup ? "Produtos importados. Comissão aplicada somente porque existe um único grupo percentual atual e sem condições adicionais na resposta oficial Awin." : "Produtos importados sem comissão aplicada: há zero ou múltiplos grupos elegíveis. A CENTRAL IA não escolhe uma taxa ambígua." });
     } catch (error) {
