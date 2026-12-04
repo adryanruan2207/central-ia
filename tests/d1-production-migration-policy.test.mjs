@@ -4,51 +4,80 @@ import { readdir, readFile } from "node:fs/promises";
 
 const workflowsDir = new URL("../.github/workflows/", import.meta.url);
 
-test("every workflow that can write to production D1 is manual, serialized, and protected", async () => {
+function topLevelBlock(source, key) {
+  const lines = source.split(/\r?\n/);
+  const start = lines.findIndex((line) => new RegExp("^" + key + ":\\s*(?:#.*)?$").test(line));
+  if (start < 0) {
+    const inline = lines.find((line) => new RegExp("^" + key + ":\\s*\\S").test(line));
+    return inline ?? "";
+  }
+  const block = [lines[start]];
+  for (let i = start + 1; i < lines.length; i += 1) {
+    if (/^[A-Za-z_][A-Za-z0-9_-]*:\s*(?:#.*)?$/.test(lines[i])) break;
+    block.push(lines[i]);
+  }
+  return block.join("\n");
+}
+
+function jobBlock(source, job) {
+  const lines = source.split(/\r?\n/);
+  const start = lines.findIndex((line) => new RegExp("^  " + job + ":\\s*$").test(line));
+  if (start < 0) return "";
+  const block = [lines[start]];
+  for (let i = start + 1; i < lines.length; i += 1) {
+    if (/^  [A-Za-z_][A-Za-z0-9_-]*:\s*$/.test(lines[i])) break;
+    block.push(lines[i]);
+  }
+  return block.join("\n");
+}
+
+test("every workflow that writes to D1 is manual, serialized, and production-gated", async () => {
   const names = await readdir(workflowsDir);
-  const workflows = await Promise.all(names.filter((name) => name.endsWith(".yml") || name.endsWith(".yaml")).map(async (name) => ({
+  const workflows = await Promise.all(names.filter((name) => /\.ya?ml$/.test(name)).map(async (name) => ({
     name,
     source: await readFile(new URL(name, workflowsDir), "utf8")
   })));
 
   const writers = workflows.filter(({ source }) =>
-    source.includes("wrangler d1 migrations apply") ||
-    (source.includes("wrangler d1 execute") &&
-      (source.includes("--file") || ["INSERT", "UPDATE", "DELETE", "ALTER", "CREATE", "DROP"].some((sql) => source.includes(sql))))
+    /wrangler\s+d1\s+migrations\s+apply/.test(source) ||
+    /wrangler\s+d1\s+execute[\s\S]*?(?:--file|--command)/.test(source)
   );
 
-  assert.ok(writers.length > 0, "the repository must retain a controlled D1 migration path");
+  assert.ok(writers.length > 0, "a controlled D1 migration workflow must exist");
   for (const { name, source } of writers) {
-    assert.ok(source.includes("workflow_dispatch:"), name + " must be manually dispatched");
-    for (const event of ["  push:", "  pull_request:", "  schedule:"]) {
-      assert.ok(!source.includes(event), name + " must not write on automatic events");
+    const triggers = topLevelBlock(source, "on");
+    assert.match(triggers, /workflow_dispatch/, name + " must be manually dispatched");
+    for (const event of ["push", "pull_request", "schedule", "workflow_run", "repository_dispatch", "workflow_call"]) {
+      assert.doesNotMatch(triggers, new RegExp("(^|\\n)\\s*" + event + "\\s*:"), name + " must not write on " + event);
+      assert.doesNotMatch(triggers, new RegExp("\\[" + event + "(?:,|\\])"), name + " must not use inline " + event + " trigger");
     }
-    assert.ok(source.includes("    environment: production"), name + " must require the production environment");
-    assert.ok(source.includes("concurrency:"), name + " must serialize production D1 writes");
+    assert.match(source, /concurrency:/, name + " must serialize D1 writes");
+    assert.match(source, /environment:\s*production/, name + " must use production environment");
   }
 });
 
-test("the D1 workflow lists migrations with a read-only token before the protected apply job", async () => {
+test("D1 plan is read-only and apply is separately gated by plan, main, confirmation, and production", async () => {
   const manual = await readFile(new URL("apply-d1-migrations-manual.yml", workflowsDir), "utf8");
-  assert.ok(manual.includes("workflow_dispatch:"));
-  assert.ok(manual.includes("type: choice"));
-  assert.ok(manual.includes("- plan"));
-  assert.ok(manual.includes("- apply"));
-  assert.ok(manual.includes("CLOUDFLARE_D1_READONLY_API_TOKEN"));
-  assert.ok(manual.includes("wrangler d1 migrations list central-ia-db --remote"));
-  assert.ok(manual.includes("PRAGMA table_info($table)"));
-  for (const table of ["tasks", "affiliate_products", "publication_queue", "instagram_integrations"]) assert.ok(manual.includes(table));
-  assert.ok(manual.includes("sqlite_master"));
-  assert.ok(manual.includes("CLOUDFLARE_D1_READONLY_API_TOKEN"));
-  assert.ok(manual.includes("needs: plan"));
-  assert.ok(manual.includes("environment: production"));
-  assert.ok(manual.includes("inputs.mode == 'apply'"));
-  assert.ok(manual.includes("inputs.confirm == 'APLICAR'"));
-  assert.ok(manual.includes("CLOUDFLARE_D1_WRITE_API_TOKEN"));
-  assert.ok(manual.includes("Verify production schema after migration (read-only)"));
-  assert.ok(manual.includes("wrangler d1 migrations apply central-ia-db --remote"));
-  assert.ok(manual.includes("CLOUDFLARE_D1_READONLY_API_TOKEN"));
-  assert.ok(!manual.includes("  push:"));
-  assert.ok(!manual.includes("  pull_request:"));
-  assert.ok(!manual.includes("  schedule:"));
+  const triggers = topLevelBlock(manual, "on");
+  const plan = jobBlock(manual, "plan");
+  const apply = jobBlock(manual, "apply");
+
+  assert.match(triggers, /workflow_dispatch/);
+  for (const event of ["push", "pull_request", "schedule", "workflow_run", "repository_dispatch", "workflow_call"]) {
+    assert.doesNotMatch(triggers, new RegExp("(^|\\n)\\s*" + event + "\\s*:"));
+  }
+  assert.match(plan, /CLOUDFLARE_D1_READONLY_API_TOKEN/);
+  assert.match(plan, /wrangler d1 migrations list central-ia-db --remote/);
+  assert.doesNotMatch(plan, /wrangler d1 migrations apply/);
+  assert.match(plan, /PRAGMA table_info\(\$table\)/);
+  for (const table of ["tasks", "affiliate_products", "publication_queue", "instagram_integrations"]) assert.ok(plan.includes(table));
+  assert.match(apply, /needs:\s*plan/);
+  assert.match(apply, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(apply, /inputs\.mode == 'apply'/);
+  assert.match(apply, /inputs\.confirm == 'APLICAR'/);
+  assert.match(apply, /environment:\s*production/);
+  assert.match(apply, /CLOUDFLARE_D1_WRITE_API_TOKEN/);
+  assert.match(apply, /wrangler d1 migrations apply central-ia-db --remote/);
+  assert.match(apply, /Verify production schema after migration \(read-only\)/);
+  assert.match(apply, /CLOUDFLARE_D1_READONLY_API_TOKEN/);
 });
