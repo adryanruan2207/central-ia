@@ -611,7 +611,7 @@ body.show-chat .intro{display:flex!important}
 <div id="hotmart-finance-totals" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px"></div>
 <small id="hotmart-finance-period" style="color:#b8c3e8!important">Os dados aparecem após configurar e validar as credenciais oficiais da Hotmart. Totais são separados por moeda.</small>
 </section>
-<section id="developer-planner" style="margin:16px 0;padding:14px;border:1px solid #52659a;border-radius:14px;background:#192744">
+<section id="developer-planner" hidden style="margin:16px 0;padding:14px;border:1px solid #52659a;border-radius:14px;background:#192744">
 <h3 style="margin-top:0">🧠 Arquiteta desenvolvedora da CENTRAL IA</h3>
 <p>Descreva uma melhoria. A IA analisa o estado operacional e cria um plano técnico com etapas, testes e riscos. Nesta fase, ela não altera arquivos nem publica código.</p>
 <textarea id="developer-command" rows="3" maxlength="1500" placeholder="Ex.: Analise como melhorar a recuperação automática de falhas..." style="width:100%;box-sizing:border-box"></textarea>
@@ -1064,7 +1064,7 @@ async function fetchJsonWithRetry(url,options={},attempts=2){
    if(attempt+1<attempts)await new Promise(resolve=>setTimeout(resolve,900*(attempt+1)));
   }finally{clearTimeout(timeout);}
  }
- if(lastError instanceof TypeError)throw new Error('Falha de rede: o navegador não conseguiu alcançar o Worker. Pode ser conexão, DNS ou bloqueio CORS.');
+ if(lastError instanceof TypeError)throw new Error('Não foi possível atualizar os dados agora. A sincronização será tentada novamente.');
  throw lastError||new Error('Não foi possível consultar o serviço.');
 }
 async function checkPublicWorkerHealth(){
@@ -1372,7 +1372,7 @@ async function loadAwinFinanceSummary(){
    }
   }
   period.textContent='Período: '+data.period.start_date+' até '+data.period.end_date+' UTC. *“Marcada como paga” é o status informado pela Awin e não comprova crédito bancário ou saque. A CENTRAL IA ainda não tem confirmação bancária. '+data.accounting_note;
- }catch(error){status.textContent='Não foi possível consultar o resumo Awin agora.';}
+ }catch(error){status.textContent='Os dados financeiros da Awin ainda não estão disponíveis.';}
 }
 async function loadAwinCampaignAttribution(){
  const status=document.getElementById('awin-attribution-status');
@@ -1444,7 +1444,7 @@ async function loadAwinCampaignAttribution(){
   status.textContent='Campanhas rastreadas: '+clickRows.length+' • transações Awin atribuídas: '+totalTransactions+'.';
   note.textContent='Atribuição feita pelo ClickRef único de cada campanha. Pendentes não são receita aprovada; comissões pagas refletem paidToPublisher=true informado pela Awin, não confirmação bancária. Moedas não são somadas entre si.';
  }catch(error){
-  status.textContent='Não foi possível carregar o desempenho atribuído agora.';
+  status.textContent='Os dados de desempenho estarão disponíveis após a sincronização.';
   note.textContent='Os totais gerais da Awin continuam no painel acima. O histórico por campanha será atualizado quando a consulta estiver disponível.';
  }
 }
