@@ -78,7 +78,7 @@ export function normalizeAwinProductRows(input) {
   return rows.map(row => {
     const rawPrice = value(row, "search_price", "price", "display_price");
     const normalizedPrice = rawPrice.replace(/[^0-9,.-]/g, "");
-    const parsedPrice = normalizedPrice.includes(",") && normalizedPrice.includes(".")
+    const parsedPrice = !normalizedPrice ? Number.NaN : normalizedPrice.includes(",") && normalizedPrice.includes(".")
       ? Number(normalizedPrice.lastIndexOf(",") > normalizedPrice.lastIndexOf(".") ? normalizedPrice.replace(/\./g, "").replace(",", ".") : normalizedPrice.replace(/,/g, ""))
       : Number(normalizedPrice.replace(",", "."));
     return {
