@@ -653,7 +653,8 @@ test("OAuth do Instagram usa state de uso único, permissões mínimas e tokens 
   assert.match(worker, /handleInstagramOAuthRoute/);
   assert.match(oauth, /instagram_oauth_states/);
   assert.match(oauth, /instagram_business_basic/);
-  assert.match(oauth, /instagram_business_content_publishing/);
+  assert.match(oauth, /instagram_business_content_publish/);
+  assert.doesNotMatch(oauth, /instagram_business_content_publishing/);
   assert.match(oauth, /Array\.isArray\(profileResponse\.data\)/);
   assert.match(oauth, /profileResponse\.data\[0\]/);
   assert.match(oauth, /username: String\(profile\.username \|\| ""\)/);
