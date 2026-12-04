@@ -47,14 +47,21 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN" || (echo "::error::Configure o secret CLOUDFLARE_D1_READONLY_API_TOKEN com um token Cloudflare somente de leitura D1." && exit 1)
           test -n "$CLOUDFLARE_ACCOUNT_ID" || (echo "::error::Missing CLOUDFLARE_ACCOUNT_ID" && exit 1)
 
-      - name: Show production D1 migration plan (read-only)
+      - name: Inspect production D1 schema and migration history (read-only)
         working-directory: worker
         run: |
           set -euo pipefail
-          echo "Este job é somente leitura; nenhuma migração será aplicada."
-          echo "=== Histórico de migrações ==="
-          wrangler d1 migrations list central-ia-db --remote
-          echo "=== Colunas atuais das tabelas afetadas por 0011, 0012, 0014, 0017, 0021 e 0026 ==="
+          echo "Este job é somente leitura; nenhuma migração será aplicada ou inicializada."
+          echo "=== Verificar se o histórico já existe, sem criá-lo ==="
+          wrangler d1 execute central-ia-db --remote --command "SELECT name FROM sqlite_master WHERE type='table' AND name='d1_migrations'" --json > /tmp/d1-migration-table.json
+          cat /tmp/d1-migration-table.json
+          if grep -q '"name"[[:space:]]*:[[:space:]]*"d1_migrations"' /tmp/d1-migration-table.json; then
+            echo "=== Histórico já existente de migrações ==="
+            wrangler d1 execute central-ia-db --remote --command "SELECT id, name, applied_at FROM d1_migrations ORDER BY id" --json
+          else
+            echo "::warning::A tabela d1_migrations não existe. Nenhum histórico será inicializado por este diagnóstico."
+          fi
+          echo "=== Colunas atuais das tabelas afetadas por migrations ==="
           for table in tasks affiliate_products publication_queue instagram_integrations; do
             echo "--- $table ---"
             wrangler d1 execute central-ia-db --remote --command "PRAGMA table_info($table)" --json
