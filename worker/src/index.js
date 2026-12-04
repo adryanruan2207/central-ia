@@ -504,15 +504,23 @@ async function syncNextAwinProductFeed(env, nowIso) {
   const publisherId = String(env.AWIN_PUBLISHER_ID);
   const cooldownCutoff = new Date(Date.parse(nowIso) - 24 * 60 * 60 * 1000).toISOString();
   const commissionFreshCutoff = new Date(Date.parse(nowIso) - 24 * 60 * 60 * 1000).toISOString();
-  const advertiser = await env.DB.prepare(
-    "SELECT a.advertiser_id, a.advertiser_name FROM awin_advertisers a " +
-    "INNER JOIN awin_commission_sync_state c ON c.publisher_id = a.publisher_id AND c.advertiser_id = a.advertiser_id " +
-    "LEFT JOIN awin_feed_sync_state f ON f.publisher_id = a.publisher_id AND f.advertiser_id = a.advertiser_id AND f.feed_locale = 'pt_BR' " +
-    "WHERE a.publisher_id = ? AND a.partnership_status = 'ACTIVE' AND c.last_synced_at >= ? " +
-    "AND (f.last_attempt_at IS NULL OR f.last_attempt_at <= ?) " +
-    "ORDER BY COALESCE(f.last_attempt_at, '') ASC, a.advertiser_name ASC LIMIT 1"
-  ).bind(publisherId, commissionFreshCutoff, cooldownCutoff).first();
-  if (!advertiser) return { skipped: true, reason: "no_due_active_advertiser_with_fresh_commission_sync" };
+  const advertiser = env.AWIN_API_TOKEN
+    ? await env.DB.prepare(
+        "SELECT a.advertiser_id, a.advertiser_name FROM awin_advertisers a " +
+        "INNER JOIN awin_commission_sync_state c ON c.publisher_id = a.publisher_id AND c.advertiser_id = a.advertiser_id " +
+        "LEFT JOIN awin_feed_sync_state f ON f.publisher_id = a.publisher_id AND f.advertiser_id = a.advertiser_id AND f.feed_locale = 'pt_BR' " +
+        "WHERE a.publisher_id = ? AND a.partnership_status = 'ACTIVE' AND c.last_synced_at >= ? " +
+        "AND (f.last_attempt_at IS NULL OR f.last_attempt_at <= ?) " +
+        "ORDER BY COALESCE(f.last_attempt_at, '') ASC, a.advertiser_name ASC LIMIT 1"
+      ).bind(publisherId, commissionFreshCutoff, cooldownCutoff).first()
+    : await env.DB.prepare(
+        "SELECT a.advertiser_id, a.advertiser_name FROM awin_advertisers a " +
+        "LEFT JOIN awin_feed_sync_state f ON f.publisher_id = a.publisher_id AND f.advertiser_id = a.advertiser_id AND f.feed_locale = 'pt_BR' " +
+        "WHERE a.publisher_id = ? AND a.partnership_status = 'ACTIVE' " +
+        "AND (f.last_attempt_at IS NULL OR f.last_attempt_at <= ?) " +
+        "ORDER BY COALESCE(f.last_attempt_at, '') ASC, a.advertiser_name ASC LIMIT 1"
+      ).bind(publisherId, cooldownCutoff).first();
+  if (!advertiser) return { skipped: true, reason: env.AWIN_API_TOKEN ? "no_due_active_advertiser_with_fresh_commission_sync" : "no_due_active_advertiser_for_datafeed_only" };
 
   const advertiserId = String(advertiser.advertiser_id);
   await env.DB.prepare(
