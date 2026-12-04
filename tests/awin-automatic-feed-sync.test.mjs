@@ -45,7 +45,7 @@ test("Data Feed mode bypasses commission cache even when Publisher API token is 
   const syncStart = worker.indexOf("async function syncNextAwinProductFeed");
   const syncEnd = worker.indexOf("async function syncAwinCommissionGroups", syncStart);
   const syncFunction = worker.slice(syncStart, syncEnd);
-  assert.match(syncFunction, /const advertiser = env\\.AWIN_API_TOKEN && !env\\.AWIN_DATAFEED_API_KEY[\\s\\S]*?a\\.partnership_status = 'ACTIVE'/);
+  assert.match(syncFunction, /const advertiser = env\.AWIN_API_TOKEN && !env\.AWIN_DATAFEED_API_KEY[\s\S]*?a\.partnership_status = 'ACTIVE'/);
   assert.match(syncFunction, /no_due_active_advertiser_for_datafeed/);
 
 });
