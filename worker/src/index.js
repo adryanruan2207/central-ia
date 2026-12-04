@@ -188,54 +188,138 @@ async function syncAwinAdvertiserPartnerships(env, nowIso) {
 
 async function createNextAffiliateCampaignDraft(env, nowIso) {
   if (!env.API_TOKEN || !env.AI) return { skipped: true, reason: "internal_api_or_workers_ai_missing" };
+
+  const nowMs = Date.parse(nowIso);
+  if (!Number.isFinite(nowMs)) return { skipped: true, reason: "invalid_scheduler_timestamp" };
+
+  // Uma campanha por ciclo, distribuída ao longo do dia; nunca publica externamente.
+  const lastSuccess = await env.DB.prepare(
+    "SELECT created_at FROM activity_log WHERE event = 'automatic_affiliate_campaign_draft_completed' ORDER BY created_at DESC LIMIT 1"
+  ).first();
+  const lastSuccessMs = Date.parse(lastSuccess?.created_at || "");
+  const successIntervalMs = 160 * 60 * 1000;
+  if (Number.isFinite(lastSuccessMs) && nowMs - lastSuccessMs < successIntervalMs) {
+    return { skipped: true, reason: "campaign_spacing_cooldown", next_interval_minutes: 160 };
+  }
+
+  // Evita duas execuções concorrentes/repetidas do cron, sem bloquear uma nova tentativa por horas após falha.
   const lastAttempt = await env.DB.prepare(
     "SELECT created_at FROM activity_log WHERE event = 'automatic_affiliate_campaign_draft_attempt' ORDER BY created_at DESC LIMIT 1"
   ).first();
   const lastAttemptMs = Date.parse(lastAttempt?.created_at || "");
-  if (Number.isFinite(lastAttemptMs) && Date.parse(nowIso) - lastAttemptMs < 6 * 60 * 60 * 1000) {
-    return { skipped: true, reason: "six_hour_campaign_draft_cooldown" };
+  if (Number.isFinite(lastAttemptMs) && nowMs - lastAttemptMs < 10 * 60 * 1000) {
+    return { skipped: true, reason: "short_campaign_attempt_cooldown" };
   }
+
+  const dateParts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit"
+  }).formatToParts(new Date(nowMs));
+  const datePart = type => dateParts.find(part => part.type === type)?.value || "";
+  const campaignDay = datePart("year") + "-" + datePart("month") + "-" + datePart("day");
+  // São Paulo permanece em UTC-3; início e fim do dia local são convertidos para UTC.
+  const dayStart = new Date(campaignDay + "T03:00:00.000Z").toISOString();
+  const dayEnd = new Date(Date.parse(dayStart) + 24 * 60 * 60 * 1000).toISOString();
+
   await record(env, "automatic_affiliate_campaign_draft_attempt", JSON.stringify({
-    attempted_at: nowIso, interval_hours: 6, source: "campaign_readiness_gate"
+    attempted_at: nowIso, interval_minutes: 160, attempt_cooldown_minutes: 10,
+    daily_limit: 9, per_platform_limit: 3, source: "campaign_readiness_gate",
+    campaign_day: campaignDay
   }));
+
   const headers = { "Authorization": "Bearer " + env.API_TOKEN };
   try {
-    const readinessResponse = await handle(new Request("https://central-ia.internal/affiliates/campaign-readiness", { headers }), env);
+    const [readinessResponse, existingResult] = await Promise.all([
+      handle(new Request("https://central-ia.internal/affiliates/campaign-readiness", { headers }), env),
+      env.DB.prepare(
+        "SELECT details, created_at FROM activity_log WHERE event = 'automatic_affiliate_campaign_draft_completed' AND created_at >= ? AND created_at < ? ORDER BY created_at ASC"
+      ).bind(dayStart, dayEnd).all()
+    ]);
     if (!readinessResponse.ok) throw new Error("Campaign readiness HTTP " + readinessResponse.status);
     const readiness = await readinessResponse.json();
+    const existingCampaigns = (existingResult.results || []).flatMap(row => {
+      try {
+        const item = JSON.parse(row.details || "{}");
+        if (!["instagram", "tiktok", "youtube_shorts"].includes(item.platform)) return [];
+        return [{
+          product_id: String(item.product_id || ""),
+          platform: item.platform,
+          variation_index: Number.isInteger(Number(item.variation_index)) ? Number(item.variation_index) : 1
+        }];
+      } catch { return []; }
+    });
+
+    const platforms = ["instagram", "tiktok", "youtube_shorts"];
+    const counts = Object.fromEntries(platforms.map(platform => [
+      platform, existingCampaigns.filter(item => item.platform === platform).length
+    ]));
+    const totalCreated = Object.values(counts).reduce((sum, count) => sum + count, 0);
+    if (totalCreated >= 9 || platforms.every(platform => counts[platform] >= 3)) {
+      const summary = { created: false, reason: "daily_campaign_limit_reached", campaign_day: campaignDay, counts, daily_limit: 9 };
+      await record(env, "automatic_affiliate_campaign_draft_daily_limit", JSON.stringify(summary));
+      return summary;
+    }
+
+    // Prioriza o canal com menos rascunhos no dia; cada canal recebe as variações 1, 2 e 3.
+    const platform = platforms
+      .filter(item => counts[item] < 3)
+      .sort((a, b) => counts[a] - counts[b] || platforms.indexOf(a) - platforms.indexOf(b))[0];
+    const usedVariations = new Set(existingCampaigns
+      .filter(item => item.platform === platform)
+      .map(item => item.variation_index));
+    const variationIndex = [1, 2, 3].find(index => !usedVariations.has(index));
+    if (!platform || !variationIndex) {
+      const summary = { created: false, reason: "no_campaign_slot_available", campaign_day: campaignDay, counts };
+      await record(env, "automatic_affiliate_campaign_draft_no_candidate", JSON.stringify(summary));
+      return summary;
+    }
+
     const candidates = (Array.isArray(readiness.products) ? readiness.products : [])
       .filter(item => item.campaign_status === "ready" && typeof item.id === "string")
       .sort((a, b) => Number(b.commission_rate || 0) - Number(a.commission_rate || 0) ||
         Number(a.research_age_days || 0) - Number(b.research_age_days || 0) ||
         String(a.name || "").localeCompare(String(b.name || "")));
-    const campaignDay = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit"
-    }).format(new Date(nowIso));
+
     for (const product of candidates) {
+      const alreadyCreated = existingCampaigns.some(item =>
+        item.product_id === product.id && item.platform === platform && item.variation_index === variationIndex
+      );
+      if (alreadyCreated) continue;
+
+      const idempotencyKey = "affiliate-campaign:" + campaignDay + ":" + product.id + ":" + platform + ":" + variationIndex;
       const draftResponse = await handle(new Request("https://central-ia.internal/affiliates/campaign-kit", {
         method: "POST",
         headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ product_id: product.id, platform: "instagram", variation_index: 1, idempotency_key: "affiliate-campaign:" + campaignDay + ":" + product.id + ":instagram:1" })
+        body: JSON.stringify({
+          product_id: product.id, platform, variation_index: variationIndex,
+          idempotency_key: idempotencyKey
+        })
       }), env);
       const draft = await draftResponse.json().catch(() => ({}));
       if (!draftResponse.ok || !draft.publication_draft_id) {
         const message = String(draft.error || "Não foi possível criar o rascunho").slice(0, 220);
         await record(env, "automatic_affiliate_campaign_draft_failed", JSON.stringify({
-          product_id: product.id, product: product.name, error: message, attempted_at: nowIso
+          product_id: product.id, product: product.name, platform, variation_index: variationIndex,
+          error: message, attempted_at: nowIso
         }));
-        return { created: false, product_id: product.id, error: message };
+        return { created: false, product_id: product.id, platform, variation_index: variationIndex, error: message };
       }
+
       const summary = {
-        product_id: product.id, product: product.name, platform: "instagram",
+        product_id: product.id, product: product.name, platform, variation_index: variationIndex,
         publication_draft_id: draft.publication_draft_id, kit_id: draft.kit_id,
         commission_rate: product.commission_rate, created_at: draft.created_at || nowIso,
-        published_externally: false
+        campaign_day: campaignDay, published_externally: false
       };
       await record(env, "automatic_affiliate_campaign_draft_completed", JSON.stringify(summary));
-      return { created: true, ...summary };
+      return { created: true, ...summary, daily_counts_before_creation: counts, daily_limit: 9 };
     }
-    const summary = { created: false, reason: "no_ready_undrafted_products", readiness_count: Number(readiness.count || 0),
-      ready_count: Number(readiness.ready || 0), checked_at: nowIso };
+
+    const summary = {
+      created: false, reason: "no_ready_undrafted_product_for_campaign_slot",
+      campaign_day: campaignDay, platform, variation_index: variationIndex,
+      readiness_count: Number(readiness.count || 0), ready_count: Number(readiness.ready || 0),
+      daily_counts: counts, checked_at: nowIso
+    };
     await record(env, "automatic_affiliate_campaign_draft_no_candidate", JSON.stringify(summary));
     return summary;
   } catch (error) {
@@ -244,7 +328,6 @@ async function createNextAffiliateCampaignDraft(env, nowIso) {
     return { created: false, error: message };
   }
 }
-
 
 async function syncNextAwinProductFeed(env, nowIso) {
   if (!env.AWIN_API_TOKEN || !/^[0-9]+$/.test(String(env.AWIN_PUBLISHER_ID || ""))) {
