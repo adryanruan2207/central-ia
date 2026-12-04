@@ -13,7 +13,7 @@ export class InstagramPublishingError extends Error {
 
 function graphBase(env) {
   const version = String(env.INSTAGRAM_GRAPH_API_VERSION || DEFAULT_GRAPH_VERSION).trim();
-  if (!/^v\\d+\\.0$/.test(version)) {
+  if (!/^v\d+\.0$/.test(version)) {
     throw new InstagramPublishingError("Versão da API do Instagram inválida.");
   }
   return "https://graph.instagram.com/" + version;
@@ -21,7 +21,7 @@ function graphBase(env) {
 
 function requireNumericId(value, label) {
   const id = String(value || "");
-  if (!/^\\d{1,32}$/.test(id)) throw new InstagramPublishingError(label + " inválido.");
+  if (!/^\d{1,32}$/.test(id)) throw new InstagramPublishingError(label + " inválido.");
   return id;
 }
 
