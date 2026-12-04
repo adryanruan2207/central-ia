@@ -126,3 +126,23 @@ test("rejects an invalid configured Graph API version", async () => {
   );
   assert.equal(called, false);
 });
+
+test("rejects video URLs containing embedded credentials or fragments", async () => {
+  let called = false;
+  globalThis.fetch = async () => { called = true; return Response.json({ id: "1" }); };
+  for (const videoUrl of [
+    "https://user:password@cdn.example.com/reel.mp4",
+    "https://cdn.example.com/reel.mp4#private-fragment"
+  ]) {
+    await assert.rejects(
+      createInstagramReelContainer({}, {
+        instagramUserId: "17840000000000000",
+        accessToken: "test-access-token",
+        videoUrl,
+        caption: "Legenda"
+      }),
+      error => error instanceof InstagramPublishingError
+    );
+  }
+  assert.equal(called, false);
+});
