@@ -96,13 +96,12 @@ export function normalizeAwinProductRows(input) {
       gtin: value(row, "ean", "gtin", "upc", "isbn", "mpn").slice(0, 32) || null
     };
   }).filter(product => {
-    if (!/^\\d+$/.test(product.productId) || !product.title || !/^https:\\/\\//i.test(product.productUrl)) return false;
+    if (!/^\d+$/.test(product.productId) || !product.title || !/^https:\/\//i.test(product.productUrl)) return false;
     try {
       const affiliate = new URL(product.affiliateUrl);
       return affiliate.protocol === "https:" && ["awin1.com", "www.awin1.com", "awin.com", "www.awin.com"].includes(affiliate.hostname.toLowerCase());
     } catch { return false; }
-  });
-}
+  });}
 
 export function buildAwinFeedListUrl(publisherId, dataFeedKey) {
   const publisher = String(publisherId || "");
