@@ -186,6 +186,24 @@ async function syncAwinAdvertiserPartnerships(env, nowIso) {
 }
 
 
+async function recordAffiliateCampaignDraftOnce(env, summary) {
+  const event = "automatic_affiliate_campaign_draft_completed";
+  const details = JSON.stringify(summary);
+  const createdAt = new Date().toISOString();
+  const result = await env.DB.prepare(
+    "INSERT INTO activity_log (event, details, created_at) " +
+    "SELECT ?, ?, ? WHERE NOT EXISTS (" +
+    "SELECT 1 FROM activity_log WHERE event = ? AND json_valid(details) " +
+    "AND json_extract(details, '$.campaign_day') = ? " +
+    "AND json_extract(details, '$.product_id') = ? " +
+    "AND json_extract(details, '$.platform') = ? " +
+    "AND json_extract(details, '$.variation_index') = ?)"
+  ).bind(event, details, createdAt, event, summary.campaign_day, summary.product_id,
+    summary.platform, summary.variation_index).run();
+  return Number(result?.meta?.changes || 0) === 1;
+}
+
+
 async function createNextAffiliateCampaignDraft(env, nowIso) {
   if (!env.API_TOKEN || !env.AI) return { skipped: true, reason: "internal_api_or_workers_ai_missing" };
 
@@ -236,15 +254,20 @@ async function createNextAffiliateCampaignDraft(env, nowIso) {
     ]);
     if (!readinessResponse.ok) throw new Error("Campaign readiness HTTP " + readinessResponse.status);
     const readiness = await readinessResponse.json();
+    const existingCampaignKeys = new Set();
     const existingCampaigns = (existingResult.results || []).flatMap(row => {
       try {
         const item = JSON.parse(row.details || "{}");
         if (!["instagram", "tiktok", "youtube_shorts"].includes(item.platform)) return [];
-        return [{
+        const campaign = {
           product_id: String(item.product_id || ""),
           platform: item.platform,
           variation_index: Number.isInteger(Number(item.variation_index)) ? Number(item.variation_index) : 1
-        }];
+        };
+        const key = [campaign.product_id, campaign.platform, campaign.variation_index].join(":");
+        if (!campaign.product_id || existingCampaignKeys.has(key)) return [];
+        existingCampaignKeys.add(key);
+        return [campaign];
       } catch { return []; }
     });
 
@@ -310,8 +333,11 @@ async function createNextAffiliateCampaignDraft(env, nowIso) {
         commission_rate: product.commission_rate, created_at: draft.created_at || nowIso,
         campaign_day: campaignDay, published_externally: false
       };
-      await record(env, "automatic_affiliate_campaign_draft_completed", JSON.stringify(summary));
-      return { created: true, ...summary, daily_counts_before_creation: counts, daily_limit: 9 };
+      const completionRecorded = await recordAffiliateCampaignDraftOnce(env, summary);
+      return {
+        created: true, ...summary, duplicate_completion_event: !completionRecorded,
+        daily_counts_before_creation: counts, daily_limit: 9
+      };
     }
 
     const summary = {
