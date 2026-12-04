@@ -59,7 +59,7 @@ jobs:
           echo "=== Tabelas Awin atualmente existentes ==="
           wrangler d1 execute central-ia-db --remote --command "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('awin_advertisers','awin_feed_products','awin_commission_groups','awin_commission_sync_state','awin_feed_sync_state')" --json
           echo "=== Índices de atribuição atualmente existentes ==="
-          wrangler d1 execute central-ia-db --remote --command "SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'idx_affiliate_%' OR name LIKE 'idx_hotmart_%' ORDER BY name" --json
+          wrangler d1 execute central-ia-db --remote --command "SELECT name FROM sqlite_master WHERE type='index' AND (name LIKE 'idx_affiliate_%' OR name LIKE 'idx_hotmart_%') ORDER BY name" --json
 
   apply:
     if: ${{ github.ref == 'refs/heads/main' && inputs.mode == 'apply' && inputs.confirm == 'APLICAR' }}
