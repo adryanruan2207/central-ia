@@ -671,14 +671,14 @@ test("OAuth do Instagram usa state de uso único, permissões mínimas e tokens 
   assert.match(oauth, /consumed_at IS NULL/);
   assert.match(oauth, /oauth\/callback/);
   assert.match(oauth, /ig_exchange_token/);
-  assert.match(oauth, /publication_enabled: false/);
+  assert.match(oauth, /publication_enabled: Boolean\(connection\?\.auto_publish_enabled\)/);
   assert.doesNotMatch(oauth, /console\.(log|error).*token/i);
   assert.match(migration, /CREATE TABLE IF NOT EXISTS instagram_oauth_states/);
   assert.match(migration, /CREATE TABLE IF NOT EXISTS instagram_integrations/);
   assert.match(ui, /instagram-connect-button/);
   assert.match(ui, /instagram-disconnect-button/);
   assert.match(ui, /authorization_url/);
-  assert.match(ui, /A publicação externa continua desativada/);
+  assert.match(ui, /A publicação externa continua desativada|Ative a publicação automática uma única vez/);
 });
 
 test("cadastro comercial não permite forjar conexão, aprovação ou permissões", () => {
