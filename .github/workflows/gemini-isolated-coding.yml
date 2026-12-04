@@ -1,6 +1,9 @@
 name: Gemini Isolated Coding Agent
 
 on:
+  push:
+    branches:
+      - agents/gemini-coding-isolated
   workflow_dispatch:
     inputs:
       task:
@@ -43,7 +46,7 @@ jobs:
           gemini_cli_version: latest
           prompt: |-
             You are an implementation agent working on the CENTRAL IA repository in an isolated, disposable GitHub Actions workspace.
-            Implement this task in the checked-out working tree: ${{ inputs.task }}
+            Implement this task in the checked-out working tree: ${{ inputs.task || 'Inspect the Awin product-feed import and automatic synchronization flow. Identify one concrete correctness gap that can be fixed without migrations, production access, secrets, or network calls. Implement the smallest safe correction and add focused automated tests. If no safe correction is demonstrable from the code, do not invent one; report the exact missing evidence.' }}
 
             You ARE expected to inspect source files, create or edit implementation and test files using write_file and replace, and finish with concrete code changes whenever the task is feasible.
             Do not merely return a plan or report. If blocked, explain the exact blocker and leave no speculative changes.
