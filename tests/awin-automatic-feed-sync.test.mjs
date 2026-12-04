@@ -30,3 +30,22 @@ test("Automatic Awin feed sync reuses the authenticated feed importer and record
   assert.match(worker, /awin_product_feed_auto_sync_success/);
   assert.match(worker, /awin_product_feed_auto_sync_failed/);
 });
+
+
+test("Automatic Awin feed sync accepts Data Feed API credentials without Publisher API token", () => {
+  const syncStart = worker.indexOf("async function syncNextAwinProductFeed");
+  const syncEnd = worker.indexOf("async function syncAwinCommissionGroups", syncStart);
+  assert.ok(syncStart >= 0 && syncEnd > syncStart, "feed sync function should exist");
+  const syncFunction = worker.slice(syncStart, syncEnd);
+  assert.match(syncFunction, /!env\.AWIN_API_TOKEN\s*&&\s*!env\.AWIN_DATAFEED_API_KEY/);
+});
+
+
+test("Data Feed mode bypasses commission cache even when Publisher API token is also configured", () => {
+  const syncStart = worker.indexOf("async function syncNextAwinProductFeed");
+  const syncEnd = worker.indexOf("async function syncAwinCommissionGroups", syncStart);
+  const syncFunction = worker.slice(syncStart, syncEnd);
+  assert.match(syncFunction, /const advertiser = env\.AWIN_API_TOKEN && !env\.AWIN_DATAFEED_API_KEY[\s\S]*?a\.partnership_status = 'ACTIVE'/);
+  assert.match(syncFunction, /no_due_active_advertiser_for_datafeed/);
+
+});
