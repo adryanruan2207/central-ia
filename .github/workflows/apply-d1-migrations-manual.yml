@@ -2,19 +2,6 @@ name: Migrações D1 de produção (plano e aplicação controlada)
 
 on:
   workflow_dispatch:
-    inputs:
-      mode:
-        description: "Escolha plan para consulta ou apply para aplicar nesta mesma execução, após aprovação"
-        required: true
-        type: choice
-        options:
-          - plan
-          - apply
-        default: plan
-      confirm:
-        description: "Para aplicar, digite APLICAR. Deixe vazio no modo plan."
-        required: false
-        type: string
 
 permissions:
   contents: read
