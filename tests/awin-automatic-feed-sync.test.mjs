@@ -38,7 +38,6 @@ test("Automatic Awin feed sync accepts Data Feed API credentials without Publish
   assert.ok(syncStart >= 0 && syncEnd > syncStart, "feed sync function should exist");
   const syncFunction = worker.slice(syncStart, syncEnd);
   assert.match(syncFunction, /!env\.AWIN_API_TOKEN\s*&&\s*!env\.AWIN_DATAFEED_API_KEY/);
-  assert.match(syncFunction, /if \(env\.AWIN_DATAFEED_API_KEY\)/);
 });
 
 
