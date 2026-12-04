@@ -170,6 +170,88 @@ async function checkHotmartOAuthIfDue(env, nowIso) {
 }
 
 
+async function checkAwinConnectionIfDue(env, nowIso) {
+  if (!env.DB) return { skipped: true, reason: "database_missing" };
+  const publisherId = String(env.AWIN_PUBLISHER_ID || "");
+  const missing = [
+    !env.AWIN_API_TOKEN ? "AWIN_API_TOKEN" : null,
+    !publisherId ? "AWIN_PUBLISHER_ID" : null
+  ].filter(Boolean);
+  const nowMs = Date.parse(nowIso);
+  if (!Number.isFinite(nowMs)) return { skipped: true, reason: "invalid_check_timestamp" };
+
+  const alert = async (event, key, title, message) => {
+    const last = await env.DB.prepare(
+      "SELECT created_at FROM activity_log WHERE event = ? ORDER BY created_at DESC LIMIT 1"
+    ).bind(event).first();
+    const lastMs = Date.parse(last?.created_at || "");
+    if (!Number.isFinite(lastMs) || nowMs - lastMs >= 24 * 60 * 60 * 1000) {
+      await notifyOwner(env, key + nowIso.slice(0, 10), title, message, "warning");
+      await record(env, event, JSON.stringify({ checked_at: nowIso }));
+    }
+  };
+
+  if (missing.length || !/^[0-9]+$/.test(publisherId)) {
+    await alert("awin_connection_configuration_alerted", "awin-connection-configuration:",
+      "Conexão Awin precisa de configuração",
+      "A integração Awin está sem credenciais obrigatórias ou com Publisher ID inválido. Verifique AWIN_API_TOKEN e AWIN_PUBLISHER_ID nos secrets do Cloudflare. Não envie tokens pelo chat.");
+    return { configured: false, connected: false, missing, publisher_id_valid: /^[0-9]+$/.test(publisherId) };
+  }
+
+  const lastCheck = await env.DB.prepare(
+    "SELECT created_at FROM activity_log WHERE event = 'awin_connection_check' ORDER BY created_at DESC LIMIT 1"
+  ).first();
+  const lastCheckMs = Date.parse(lastCheck?.created_at || "");
+  if (Number.isFinite(lastCheckMs) && nowMs - lastCheckMs < 6 * 60 * 60 * 1000) {
+    return { skipped: true, reason: "not_due" };
+  }
+
+  try {
+    const endpoint = new URL("https://api.awin.com/accounts");
+    endpoint.searchParams.set("type", "publisher");
+    const response = await fetch(endpoint.toString(), {
+      headers: { "Authorization": "Bearer " + env.AWIN_API_TOKEN, "Accept": "application/json" },
+      signal: AbortSignal.timeout(12000)
+    });
+    if (!response.ok) {
+      const result = { configured: true, connected: false, upstream_status: response.status, checked_at: nowIso };
+      await record(env, "awin_connection_check", JSON.stringify(result));
+      await alert("awin_connection_failure_alerted", "awin-connection-failure:",
+        "Autenticação Awin precisa de atenção",
+        "A validação da API Awin falhou (HTTP " + response.status + "). Confira o token e as permissões Publisher no painel Awin/Cloudflare. Nenhum segredo foi exibido.");
+      return result;
+    }
+    const payload = await response.json();
+    const accounts = Array.isArray(payload) ? payload :
+      Array.isArray(payload.accounts) ? payload.accounts :
+      Array.isArray(payload.contas) ? payload.contas :
+      Array.isArray(payload.publisherAccounts) ? payload.publisherAccounts : [];
+    const matched = accounts.some(account =>
+      String(account.accountId ?? account.id ?? account.publisherId ?? "") === publisherId
+    );
+    const result = {
+      configured: true, connected: matched, token_valid: true,
+      publisher_id: publisherId, account_match: matched,
+      account_count: accounts.length, checked_at: nowIso
+    };
+    await record(env, "awin_connection_check", JSON.stringify(result));
+    if (!matched) {
+      await alert("awin_connection_mismatch_alerted", "awin-connection-mismatch:",
+        "Conta Publisher Awin não confirmada",
+        "O token Awin respondeu, mas o Publisher ID configurado não foi localizado na resposta da API. Confira o ID da conta antes de liberar campanhas.");
+    }
+    return result;
+  } catch {
+    const result = { configured: true, connected: false, upstream_status: 502, checked_at: nowIso };
+    await record(env, "awin_connection_check", JSON.stringify(result));
+    await alert("awin_connection_failure_alerted", "awin-connection-failure:",
+      "Falha ao verificar conexão Awin",
+      "Não foi possível consultar a API Awin nesta verificação. A CENTRAL IA tentará novamente no próximo ciclo permitido.");
+    return result;
+  }
+}
+
+
 async function syncAwinAdvertiserPartnerships(env, nowIso) {
   if (!env.AWIN_API_TOKEN || !/^[0-9]+$/.test(String(env.AWIN_PUBLISHER_ID || ""))) {
     return { skipped: true, reason: "credentials_missing" };
@@ -3791,6 +3873,13 @@ export default {
         await checkHotmartOAuthIfDue(env, now);
       } catch (error) {
         await record(env, "hotmart_oauth_connection_check_failed", String(error?.message || "Falha na validação OAuth Hotmart").slice(0, 180));
+      }
+
+      // Confirma token Publisher e correspondência do ID Awin em intervalo controlado.
+      try {
+        await checkAwinConnectionIfDue(env, now);
+      } catch (error) {
+        await record(env, "awin_connection_check_failed", String(error?.message || "Falha na validação Awin").slice(0, 180));
       }
 
       // Renova tokens long-lived do Instagram antes do vencimento; não publica nem acessa conteúdo.
