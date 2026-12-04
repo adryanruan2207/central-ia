@@ -29,7 +29,7 @@ test("Lista de feeds normaliza anunciantes, status, formato e link sem expor seg
 });
 
 test("Produtos CSV Awin normalizam preço, moeda, imagem e deep link rastreável", () => {
-  const csv = 'product_id,product_name,description,merchant_deep_link,aw_deep_link,merchant_image_url,search_price,currency,brand_name\\n987,Cafeteira,Modelo 2,"https://loja.example/p/987","https://www.awin1.com/cread.php?awinmid=1&awinaffid=2","https://img.example/987.jpg",249.90,BRL,Marca';
+  const csv = 'product_id,product_name,description,merchant_deep_link,aw_deep_link,merchant_image_url,search_price,currency,brand_name\n987,Cafeteira,Modelo 2,"https://loja.example/p/987","https://www.awin1.com/cread.php?awinmid=1&awinaffid=2","https://img.example/987.jpg",249.90,BRL,Marca';
   const [product] = normalizeAwinProductRows(csv);
   assert.equal(product.productId, "987");
   assert.equal(product.title, "Cafeteira");
