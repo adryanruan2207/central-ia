@@ -504,7 +504,7 @@ async function syncNextAwinProductFeed(env, nowIso) {
   const publisherId = String(env.AWIN_PUBLISHER_ID);
   const cooldownCutoff = new Date(Date.parse(nowIso) - 24 * 60 * 60 * 1000).toISOString();
   const commissionFreshCutoff = new Date(Date.parse(nowIso) - 24 * 60 * 60 * 1000).toISOString();
-  const advertiser = env.AWIN_DATAFEED_API_KEY
+  const advertiser = env.AWIN_API_TOKEN && !env.AWIN_DATAFEED_API_KEY
     ? await env.DB.prepare(
         "SELECT a.advertiser_id, a.advertiser_name FROM awin_advertisers a " +
         "INNER JOIN awin_commission_sync_state c ON c.publisher_id = a.publisher_id AND c.advertiser_id = a.advertiser_id " +
