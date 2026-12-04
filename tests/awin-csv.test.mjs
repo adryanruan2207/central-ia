@@ -80,7 +80,7 @@ test("Lista oficial Awin aceita CSV posicional com múltiplas linhas sem perder 
   const csv = [
     "123,Loja Um,BR,active,Awin,99,Feed Um,Portuguese,,2026-12-01,2026-12-02,250,https://productdata.awin.com/datafeed/download/apikey/one",
     "456,Loja Dois,BR,active,Awin,100,Feed Dois,Portuguese,,2026-12-01,2026-12-02,100,https://productdata.awin.com/datafeed/download/apikey/two"
-  ].join("\\n");
+  ].join(String.fromCharCode(10));
   const feeds = normalizeAwinFeedList(csv);
   assert.equal(feeds.length, 2);
   assert.deepEqual(feeds.map(feed => feed.advertiserId), ["123", "456"]);
