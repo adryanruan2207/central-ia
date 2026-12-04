@@ -63,5 +63,34 @@ export function normalizeAwinFeedList(input) {
     lastImported: row["last imported"] || row.last_imported || "",
     productCount: Number(row["no of products"] || row.product_count || 0),
     downloadUrl: row.url || row["download url"] || row.download_url || ""
-  })).filter(row => /^\\d+$/.test(row.advertiserId) && row.downloadUrl.startsWith("https://"));
+  })).filter(row => /^\d+$/.test(row.advertiserId) && row.downloadUrl.startsWith("https://"));
+}
+
+export function normalizeAwinProductRows(input) {
+  const rows = parseDelimitedText(input);
+  const value = (row, ...keys) => {
+    for (const key of keys) {
+      const found = row[key];
+      if (typeof found === "string" && found.trim()) return found.trim();
+    }
+    return "";
+  };
+  return rows.map(row => {
+    const rawPrice = value(row, "search_price", "price", "display_price");
+    const parsedPrice = Number(rawPrice.replace(/[^0-9,.-]/g, "").replace(",", "."));
+    return {
+      productId: value(row, "product_id", "aw_product_id", "pid", "merchant_product_id"),
+      title: value(row, "product_name", "name", "title").slice(0, 160),
+      description: value(row, "description", "product_short_description").slice(0, 5000),
+      productUrl: value(row, "merchant_deep_link", "product_url", "product_link", "purl"),
+      affiliateUrl: value(row, "aw_deep_link", "awin_deep_link", "affiliate_url"),
+      imageUrl: value(row, "merchant_image_url", "image_url", "imgurl"),
+      price: Number.isFinite(parsedPrice) ? parsedPrice : null,
+      currency: value(row, "currency", "deal_currency").toUpperCase() || null,
+      brand: value(row, "brand_name", "brand").slice(0, 100) || null,
+      category: value(row, "merchant_category", "category", "merchant_product_category_path").slice(0, 240) || null,
+      availability: value(row, "in_stock", "instock", "number_available").slice(0, 40) || null
+    };
+  }).filter(product => /^\d+$/.test(product.productId) && product.title &&
+    /^https:\/\//i.test(product.productUrl) && /^https:\/\//i.test(product.affiliateUrl));
 }
