@@ -3,6 +3,8 @@ import { handleInstagramOAuthRoute, refreshInstagramTokenIfDue } from "./instagr
 import { getBrazilianContentDateKey, getNextContentSlot } from "./content-schedule.js";
 import { isRetryableTaskError, shouldRetryTask } from "./task-retry.js";
 import { getIdempotencyKey, makeIdempotentId } from "./idempotency.js";
+import { buildAwinFeedListUrl, normalizeAwinProductRows } from "./awin-csv.js";
+import { parseAwinFeedListCsv, selectAwinStandardFeed } from "./awin-standard-feed.js";
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
@@ -3359,7 +3361,7 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
 
 
   if (url.pathname === "/integrations/awin/product-feed/sync" && request.method === "POST") {
-    if (!env.DB || !env.AWIN_API_TOKEN || !/^[0-9]+$/.test(String(env.AWIN_PUBLISHER_ID || ""))) return json({ error: "Conexão Awin ou banco D1 ainda não configurado." }, 503);
+    if (!env.DB || (!env.AWIN_API_TOKEN && !env.AWIN_DATAFEED_API_KEY) || !/^[0-9]+$/.test(String(env.AWIN_PUBLISHER_ID || ""))) return json({ error: "Conexão Awin ou banco D1 ainda não configurado." }, 503);
     let body;
     try { body = await request.json(); } catch { return json({ error: "JSON inválido." }, 400); }
     const advertiserId = String(body.advertiser_id || "");
