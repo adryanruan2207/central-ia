@@ -43,7 +43,7 @@ test("lista CSV rejeita URLs que não pertencem ao host oficial", () => {
     "Advertiser ID,Advertiser Name,Membership Status,Datafeed Format,Feed ID,Language,No of products,URL",
     "123,Loja Brasil,active,Awin,99,Portuguese,250,https://productdata.awin.com/datafeed/download/apikey/key",
     "456,Falso,active,Awin,100,Portuguese,100,https://evil.example/datafeed/download/apikey/key"
-  ].join("\\n");
+  ].join("\n");
   const rows = parseAwinFeedListCsv(csv);
   assert.equal(rows.length, 1);
   assert.equal(rows[0].advertiserId, "123");
