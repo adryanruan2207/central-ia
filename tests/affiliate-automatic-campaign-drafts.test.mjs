@@ -60,8 +60,8 @@ test("The legacy direct-draft scheduler is disabled unless explicitly enabled", 
 
 test("Campaign completion events are idempotent across overlapping cron executions", () => {
   assert.match(worker, /async function recordAffiliateCampaignDraftOnce/);
-  assert.match(worker, /INSERT INTO activity_log \\(event, details, created_at\\)/);
-  assert.match(worker, /SELECT \\?, \\?, \\? WHERE NOT EXISTS/);
+  assert.match(worker, /INSERT INTO activity_log \(event, details, created_at\)/);
+  assert.match(worker, /SELECT \?, \?, \? WHERE NOT EXISTS/);
   assert.match(worker, /json_extract\(details, '\$\.campaign_day'\)/);
   assert.match(worker, /json_extract\(details, '\$\.product_id'\)/);
   assert.match(worker, /json_extract\(details, '\$\.platform'\)/);
