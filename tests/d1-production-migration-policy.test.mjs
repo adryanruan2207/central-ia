@@ -39,8 +39,8 @@ test("every workflow that writes to D1 is manual, serialized, and production-gat
   })));
 
   const writers = workflows.filter(({ source }) =>
-    /wrangler\s+d1\\s+migrations\\s+apply/.test(source) ||
-    /wrangler\s+d1\\s+execute[\s\S]*?(?:--file|--command)/.test(source)
+    /wrangler\s+d1\s+migrations\s+apply/.test(source) ||
+    /wrangler\s+d1\s+execute[\s\S]*?(?:--file|--command)/.test(source)
   );
 
   assert.ok(writers.length > 0, "a controlled D1 migration workflow must exist");
