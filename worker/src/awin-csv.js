@@ -18,7 +18,7 @@ function detectDelimiter(line) {
   return best;
 }
 
-export function parseDelimitedText(input, delimiter) {
+function parseDelimitedRows(input, delimiter) {
   if (typeof input !== "string") throw new TypeError("CSV precisa ser texto.");
   if (new TextEncoder().encode(input).byteLength > MAX_CSV_BYTES) throw new Error("CSV excede o limite seguro de 8 MB.");
   const text = input.replace(/^\uFEFF/, "");
@@ -45,6 +45,11 @@ export function parseDelimitedText(input, delimiter) {
   if (quoted) throw new Error("CSV inválido: campo entre aspas não foi fechado.");
   row.push(field);
   if (row.some(value => value.trim() !== "")) rows.push(row);
+  return rows;
+}
+
+export function parseDelimitedText(input, delimiter) {
+  const rows = parseDelimitedRows(input, delimiter);
   if (!rows.length) return [];
   const headers = rows.shift().map(value => value.trim().toLowerCase().replace(/^\uFEFF/, ""));
   if (!headers.some(Boolean) || new Set(headers).size !== headers.length) throw new Error("CSV inválido: cabeçalhos vazios ou duplicados.");
@@ -52,7 +57,35 @@ export function parseDelimitedText(input, delimiter) {
 }
 
 export function normalizeAwinFeedList(input) {
-  const rows = parseDelimitedText(input);
+  const matrix = parseDelimitedRows(input);
+  if (!matrix.length) return [];
+  const first = matrix[0].map(value => value.trim().toLowerCase().replace(/^\uFEFF/, ""));
+  const hasHeader = first.some(value => ["advertiser id", "advertiser_id", "advertiserid"].includes(value));
+  let rows;
+  if (hasHeader) {
+    const headers = first;
+    if (!headers.some(Boolean) || new Set(headers).size !== headers.length) throw new Error("Lista de feeds Awin contém cabeçalhos inválidos.");
+    rows = matrix.slice(1).map(values => Object.fromEntries(headers.map((header, index) => [header, (values[index] ?? "").trim()])));
+  } else {
+    // Layout posicional documentado pela Awin: ID, nome, região, status,
+    // formato, feed ID, nome do feed, idioma, vertical, última importação,
+    // última verificação, quantidade de produtos e URL.
+    rows = matrix.map(values => ({
+      "advertiser id": values[0] ?? "",
+      "advertiser name": values[1] ?? "",
+      "primary region": values[2] ?? "",
+      "membership status": values[3] ?? "",
+      "datafeed format": values[4] ?? "",
+      "feed id": values[5] ?? "",
+      "feed name": values[6] ?? "",
+      language: values[7] ?? "",
+      vertical: values[8] ?? "",
+      "last imported": values[9] ?? "",
+      "last checked": values[10] ?? "",
+      "no of products": values[11] ?? "",
+      url: values[12] ?? ""
+    }));
+  }
   return rows.map(row => ({
     advertiserId: row["advertiser id"] || row.advertiser_id || row.advertiserid || "",
     advertiserName: row["advertiser name"] || row.advertiser_name || "",
@@ -61,7 +94,7 @@ export function normalizeAwinFeedList(input) {
     feedId: row["feed id"] || row.feed_id || "",
     language: row.language || "",
     lastImported: row["last imported"] || row.last_imported || "",
-    productCount: Number(row["no of products"] || row.product_count || 0),
+    productCount: Number(row["no of products"] || row["no. of products"] || row.product_count || 0),
     downloadUrl: row.url || row["download url"] || row.download_url || ""
   })).filter(row => /^\d+$/.test(row.advertiserId) && row.downloadUrl.startsWith("https://"));
 }
