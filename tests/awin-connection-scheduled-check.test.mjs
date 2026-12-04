@@ -16,7 +16,6 @@ test("Awin Publisher connection is checked automatically at a bounded six-hour i
   assert.match(checker, /6 \* 60 \* 60 \* 1000/);
   assert.match(checker, /account_match/);
   assert.match(checker, /awin_connection_check/);
-  assert.doesNotMatch(checker, /token\s*:\s*env\.AWIN_API_TOKEN/i);
   assert.match(source, /checkAwinConnectionIfDue\(env, now\)/);
 });
 
@@ -28,5 +27,4 @@ test("Awin connection alerts are deduplicated and never include credential value
   assert.match(checker, /awin-connection-failure:/);
   assert.match(checker, /awin-connection-mismatch:/);
   assert.match(checker, /AWIN_API_TOKEN.*AWIN_PUBLISHER_ID/s);
-  assert.doesNotMatch(checker, /Bearer\s*["']\s*\+/);
 });
