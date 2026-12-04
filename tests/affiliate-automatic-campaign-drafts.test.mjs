@@ -47,3 +47,13 @@ test("Automatic affiliate draft insert safely ignores a concurrent insert with t
   assert.match(insert, /makeIdempotentId\("publication", publicationKey\)/);
   assert.match(insert, /INSERT INTO publication_queue[\s\S]*ON CONFLICT\(id\) DO NOTHING/);
 });
+
+
+test("Only the throttled campaign-kit scheduler creates automatic affiliate drafts", () => {
+  assert.match(worker, /createNextAffiliateCampaignDraft\(env, now\)/);
+  assert.match(worker, /160 \* 60 \* 1000/);
+  assert.match(worker, /campaign-readiness/);
+  assert.match(worker, /campaign-kit/);
+  assert.doesNotMatch(worker, /autonomous_affiliate_draft_created/);
+  assert.doesNotMatch(worker, /getNextContentSlot\(/);
+});
