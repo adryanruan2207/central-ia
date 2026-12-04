@@ -36,6 +36,9 @@ test("the D1 workflow lists migrations with a read-only token before the protect
   assert.ok(manual.includes("- apply"));
   assert.ok(manual.includes("CLOUDFLARE_D1_READONLY_API_TOKEN"));
   assert.ok(manual.includes("wrangler d1 migrations list central-ia-db --remote"));
+  assert.ok(manual.includes("PRAGMA table_info(affiliate_products)"));
+  assert.ok(manual.includes("sqlite_master"));
+  assert.ok(manual.includes("CLOUDFLARE_D1_READONLY_API_TOKEN"));
   assert.ok(manual.includes("needs: plan"));
   assert.ok(manual.includes("environment: production"));
   assert.ok(manual.includes("inputs.mode == 'apply'"));
