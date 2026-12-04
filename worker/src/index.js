@@ -3394,14 +3394,15 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
         let normalized;
         try { normalized = normalizeAwinProductRows(feedText); }
         catch { return json({ error: "Feed CSV inválido ou incompleto; nenhum produto foi alterado." }, 502); }
-        products = normalized.filter(product => {
+        const eligibleProducts = normalized.filter(product => {
           const category = String(product.category || "").toLowerCase();
           return !/(adult|erotic|sex toy|porn|alcohol|liquor|beer|wine|tobacco|cigarette|vape|nicotine|gambling|casino|firearm|weapon|ammunition|cannabis|marijuana|\bcbd\b|\bthc\b)/i.test(category);
-        }).slice(0, 1000).map(product => ({
+        });
+        truncated = eligibleProducts.length > 1000;
+        products = eligibleProducts.slice(0, 1000).map(product => ({
           ...product,
           imageUrl: product.imageUrl && /^https:\/\//i.test(product.imageUrl) ? product.imageUrl : null
         }));
-        truncated = normalized.length > products.length || normalized.length > 1000;
       } else {
         const feedUrl = "https://api.awin.com/publishers/" + encodeURIComponent(String(env.AWIN_PUBLISHER_ID)) + "/awinfeeds/download/" + encodeURIComponent(advertiserId + "-retail-" + locale + ".jsonl");
         const response = await fetch(feedUrl, { headers: { "Authorization": "Bearer " + env.AWIN_API_TOKEN, "Accept": "application/json" }, signal: AbortSignal.timeout(30000) });
