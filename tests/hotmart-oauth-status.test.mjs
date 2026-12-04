@@ -34,3 +34,18 @@ test("Hotmart OAuth sends Basic authorization and caches only until expiry", () 
 test("Hotmart integration readiness requires the Basic credential too", () => {
   assert.match(source, /id:"hotmart",name:"Hotmart",keys:\["HOTMART_CLIENT_ID","HOTMART_CLIENT_SECRET","HOTMART_BASIC_TOKEN"\]/);
 });
+
+
+test("Hotmart OAuth credentials are checked automatically at a bounded six-hour interval", () => {
+  const start = source.indexOf("async function checkHotmartOAuthIfDue");
+  const end = source.indexOf("async function syncAwinAdvertiserPartnerships", start);
+  assert.ok(start >= 0 && end > start, "scheduled Hotmart OAuth checker must exist");
+  const checker = source.slice(start, end);
+  assert.match(checker, /getHotmartAccessToken\(env\)/);
+  assert.match(checker, /6 \* 60 \* 60 \* 1000/);
+  assert.match(checker, /hotmart_oauth_connection_check/);
+  assert.match(checker, /hotmart_oauth_connection_alerted/);
+  assert.doesNotMatch(checker, /access_token\s*:/i);
+  assert.doesNotMatch(checker, /auth\.token/);
+  assert.match(source, /checkHotmartOAuthIfDue\(env, now\)/);
+});
