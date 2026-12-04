@@ -40,3 +40,12 @@ test("Automatic Awin feed sync accepts Data Feed API credentials without Publish
   assert.match(syncFunction, /!env\.AWIN_API_TOKEN\s*&&\s*!env\.AWIN_DATAFEED_API_KEY/);
   assert.match(syncFunction, /if \(env\.AWIN_DATAFEED_API_KEY\)/);
 });
+
+
+test("Data Feed-only mode selects active advertisers without requiring a commission cache", () => {
+  const syncStart = worker.indexOf("async function syncNextAwinProductFeed");
+  const syncEnd = worker.indexOf("async function syncAwinCommissionGroups", syncStart);
+  const syncFunction = worker.slice(syncStart, syncEnd);
+  assert.match(syncFunction, /: await env\.DB\.prepare\([\s\S]*?awin_feed_sync_state[\s\S]*?a\.partnership_status = 'ACTIVE'/);
+  assert.match(syncFunction, /no_due_active_advertiser_for_datafeed_only/);
+});
