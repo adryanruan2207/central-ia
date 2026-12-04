@@ -28,11 +28,18 @@ test("every workflow that can write to production D1 is manual, serialized, and 
   }
 });
 
-test("the remaining D1 migration workflow requires the explicit APLICAR confirmation", async () => {
+test("the D1 workflow lists migrations with a read-only token before the protected apply job", async () => {
   const manual = await readFile(new URL("apply-d1-migrations-manual.yml", workflowsDir), "utf8");
   assert.ok(manual.includes("workflow_dispatch:"));
-  assert.ok(manual.includes("inputs.confirm == 'APLICAR'"));
+  assert.ok(manual.includes("type: choice"));
+  assert.ok(manual.includes("- plan"));
+  assert.ok(manual.includes("- apply"));
+  assert.ok(manual.includes("CLOUDFLARE_D1_READONLY_API_TOKEN"));
   assert.ok(manual.includes("wrangler d1 migrations list central-ia-db --remote"));
+  assert.ok(manual.includes("needs: plan"));
+  assert.ok(manual.includes("environment: production"));
+  assert.ok(manual.includes("inputs.mode == 'apply'"));
+  assert.ok(manual.includes("inputs.confirm == 'APLICAR'"));
   assert.ok(manual.includes("wrangler d1 migrations apply central-ia-db --remote"));
   assert.ok(!manual.includes("  push:"));
   assert.ok(!manual.includes("  pull_request:"));
