@@ -1,14 +1,12 @@
 name: Gemini Isolated Coding Agent
 
 on:
-  push:
-    branches:
-      - agents/gemini-coding-isolated
   workflow_dispatch:
     inputs:
       task:
         description: "Tarefa de desenvolvimento para o Gemini"
-        required: true
+        required: false
+        default: "Inspecione o fluxo de importação Awin, identifique uma falha concreta, implemente uma correção pequena e adicione testes. Não acesse produção, segredos ou rede."
         type: string
 
 permissions:
