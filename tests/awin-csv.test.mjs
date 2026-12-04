@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseDelimitedText, normalizeAwinFeedList, normalizeAwinProductRows } from "../worker/src/awin-csv.js";
+import { parseDelimitedText, normalizeAwinFeedList, normalizeAwinProductRows, buildAwinFeedListUrl, isTrustedAwinProductFeedUrl } from "../worker/src/awin-csv.js";
 
 test("CSV Awin detecta vírgulas, aspas, vírgulas internas e linhas multilinha", () => {
   const rows = parseDelimitedText('product_id,product_name,description\r\n1,"Caneca, azul","Linha 1\nLinha 2"\r\n');
@@ -36,4 +36,16 @@ test("Produtos CSV Awin normalizam preço, moeda, imagem e deep link rastreável
   assert.equal(product.price, 249.9);
   assert.equal(product.currency, "BRL");
   assert.equal(product.affiliateUrl, "https://www.awin1.com/cread.php?awinmid=1&awinaffid=2");
+});
+
+test("Awin feed list URL validates publisher and key before building official endpoint", () => {
+  assert.match(buildAwinFeedListUrl("3171011", "ABCDEFGH12345678"), /3171011/);
+  assert.throws(() => buildAwinFeedListUrl("bad-id", "ABCDEFGH12345678"), /inválido/);
+});
+
+test("Awin product feed downloads accept only official HTTPS productdata host", () => {
+  assert.equal(isTrustedAwinProductFeedUrl("https://productdata.awin.com/datafeed/download/apikey/secret"), true);
+  assert.equal(isTrustedAwinProductFeedUrl("http://productdata.awin.com/datafeed/download/apikey/secret"), false);
+  assert.equal(isTrustedAwinProductFeedUrl("https://evil.example/datafeed/download/apikey/secret"), false);
+  assert.equal(isTrustedAwinProductFeedUrl("https://productdata.awin.com.evil.example/datafeed/download/apikey/secret"), false);
 });
