@@ -46,6 +46,7 @@ jobs:
         run: wrangler deploy --dry-run --outdir /tmp/central-ia-production-check
 
   deploy:
+    if: github.event_name == 'workflow_dispatch'
     needs: test
     runs-on: ubuntu-latest
     env:
