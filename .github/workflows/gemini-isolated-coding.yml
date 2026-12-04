@@ -74,9 +74,9 @@ jobs:
       - name: Capture proposed patch
         if: always()
         run: |
-          git add -N -- .
-          git diff --binary > gemini-changes.patch
-          git status --short > gemini-status.txt
+          git add -N -- worker tests
+          git diff --binary -- worker tests > gemini-changes.patch
+          git status --short -- worker tests > gemini-status.txt
           git diff --check
 
       - name: Run repository tests
