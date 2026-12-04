@@ -49,3 +49,15 @@ test("Awin product feed downloads accept only official HTTPS productdata host", 
   assert.equal(isTrustedAwinProductFeedUrl("https://evil.example/datafeed/download/apikey/secret"), false);
   assert.equal(isTrustedAwinProductFeedUrl("https://productdata.awin.com.evil.example/datafeed/download/apikey/secret"), false);
 });
+
+test("Produtos CSV Awin convertem preço brasileiro e rejeitam deep links fora do domínio Awin", () => {
+  const csv = [
+    "product_id,product_name,merchant_deep_link,aw_deep_link,search_price,currency,ean",
+    '988,Produto,"https://loja.example/p/988","https://www.awin1.com/cread.php?x=1","1.234,56",BRL,7891234567890',
+    '989,Falso,"https://loja.example/p/989","https://evil.example/click",20.00,BRL,'
+  ].join("\n");
+  const [product] = normalizeAwinProductRows(csv);
+  assert.equal(product.productId, "988");
+  assert.equal(product.price, 1234.56);
+  assert.equal(product.gtin, "7891234567890");
+});
