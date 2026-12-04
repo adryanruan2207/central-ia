@@ -2707,7 +2707,7 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
         error: authResult.error || "Conexão Hotmart ainda não está pronta."
       }, authResult.missing ? 503 : 502);
     }
-    const datePattern = /^\\d{4}-\\d{2}-\\d{2}$/;
+    const datePattern = /^\d{4}-\d{2}-\d{2}$/;
     const now = new Date();
     const defaultEnd = now.toISOString().slice(0, 10);
     const defaultStart = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -2729,10 +2729,10 @@ Regras: não invente preço, desconto, estoque, avaliações, vendas, especifica
       return json({ error: "transaction_status não reconhecido pela API Hotmart." }, 400);
     }
     const productId = url.searchParams.get("product_id") || "";
-    if (productId && !/^\\d{7}$/.test(productId)) return json({ error: "product_id deve conter exatamente 7 dígitos." }, 400);
+    if (productId && !/^\d{7}$/.test(productId)) return json({ error: "product_id deve conter exatamente 7 dígitos." }, 400);
     try {
       const requestedPageToken = url.searchParams.get("page_token") || "";
-      if (requestedPageToken.length > 2048 || /[\\r\\n]/.test(requestedPageToken)) {
+      if (requestedPageToken.length > 2048 || /[\r\n]/.test(requestedPageToken)) {
         return json({ error: "page_token inválido." }, 400);
       }
       const aggregateByCurrency = new Map();
