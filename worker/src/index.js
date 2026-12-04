@@ -113,6 +113,63 @@ async function record(env, event, details = "") {
 
 
 
+async function checkHotmartOAuthIfDue(env, nowIso) {
+  if (!env.DB) return { skipped: true, reason: "database_missing" };
+  const credentials = ["HOTMART_CLIENT_ID", "HOTMART_CLIENT_SECRET", "HOTMART_BASIC_TOKEN"];
+  const missing = credentials.filter(key => !env[key]);
+  const nowMs = Date.parse(nowIso);
+  if (!Number.isFinite(nowMs)) return { skipped: true, reason: "invalid_check_timestamp" };
+
+  if (missing.length) {
+    const lastAlert = await env.DB.prepare(
+      "SELECT created_at FROM activity_log WHERE event = 'hotmart_oauth_configuration_alerted' ORDER BY created_at DESC LIMIT 1"
+    ).first();
+    const lastAlertMs = Date.parse(lastAlert?.created_at || "");
+    if (!Number.isFinite(lastAlertMs) || nowMs - lastAlertMs >= 24 * 60 * 60 * 1000) {
+      await notifyOwner(env, "hotmart-oauth-configuration:" + nowIso.slice(0, 10),
+        "Conexão Hotmart precisa de configuração",
+        "Faltam credenciais no Worker: " + missing.join(", ") + ". Configure-as como secrets no Cloudflare. Não envie valores secretos pelo chat.",
+        "warning");
+      await record(env, "hotmart_oauth_configuration_alerted", JSON.stringify({ missing, checked_at: nowIso }));
+    }
+    return { skipped: true, reason: "credentials_missing", missing };
+  }
+
+  const lastCheck = await env.DB.prepare(
+    "SELECT created_at FROM activity_log WHERE event = 'hotmart_oauth_connection_check' ORDER BY created_at DESC LIMIT 1"
+  ).first();
+  const lastCheckMs = Date.parse(lastCheck?.created_at || "");
+  if (Number.isFinite(lastCheckMs) && nowMs - lastCheckMs < 6 * 60 * 60 * 1000) {
+    return { skipped: true, reason: "not_due" };
+  }
+
+  const auth = await getHotmartAccessToken(env);
+  const result = {
+    configured: true,
+    connected: auth.ok === true,
+    http_status: auth.status || null,
+    checked_at: nowIso,
+    authentication: "oauth2_client_credentials"
+  };
+  await record(env, "hotmart_oauth_connection_check", JSON.stringify(result));
+
+  if (!auth.ok) {
+    const lastAlert = await env.DB.prepare(
+      "SELECT created_at FROM activity_log WHERE event = 'hotmart_oauth_connection_alerted' ORDER BY created_at DESC LIMIT 1"
+    ).first();
+    const lastAlertMs = Date.parse(lastAlert?.created_at || "");
+    if (!Number.isFinite(lastAlertMs) || nowMs - lastAlertMs >= 24 * 60 * 60 * 1000) {
+      await notifyOwner(env, "hotmart-oauth-failure:" + nowIso.slice(0, 10),
+        "Autenticação Hotmart precisa de atenção",
+        "A validação OAuth da Hotmart falhou (HTTP " + String(auth.status || "sem resposta") + "). Confira as credenciais no Cloudflare. Nenhum segredo foi exibido ou alterado.",
+        "warning");
+      await record(env, "hotmart_oauth_connection_alerted", JSON.stringify({ http_status: auth.status || null, checked_at: nowIso }));
+    }
+  }
+  return result;
+}
+
+
 async function syncAwinAdvertiserPartnerships(env, nowIso) {
   if (!env.AWIN_API_TOKEN || !/^[0-9]+$/.test(String(env.AWIN_PUBLISHER_ID || ""))) {
     return { skipped: true, reason: "credentials_missing" };
@@ -3728,6 +3785,13 @@ export default {
       await runMinuteHealthAudit(env, now);
 
       await record(env, "scheduled_check", "Verificação automática da fila executada.");
+
+      // Valida as credenciais OAuth Hotmart em intervalo controlado; nunca persiste nem notifica tokens.
+      try {
+        await checkHotmartOAuthIfDue(env, now);
+      } catch (error) {
+        await record(env, "hotmart_oauth_connection_check_failed", String(error?.message || "Falha na validação OAuth Hotmart").slice(0, 180));
+      }
 
       // Renova tokens long-lived do Instagram antes do vencimento; não publica nem acessa conteúdo.
       try {
