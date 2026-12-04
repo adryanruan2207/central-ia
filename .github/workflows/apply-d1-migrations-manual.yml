@@ -1,7 +1,6 @@
 name: Aplicar migrações D1 (manual — execução sob demanda)
 
 on:
-  # Execução automática por push desativada: o esquema Awin é aplicado pelo workflow dedicado e idempotente.
   workflow_dispatch:
     inputs:
       confirm:
@@ -12,9 +11,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: central-ia-d1-production-migrations
+  cancel-in-progress: false
+
 jobs:
   apply:
-    if: ${{ github.event_name == 'push' || inputs.confirm == 'APLICAR' }}
+    if: ${{ inputs.confirm == 'APLICAR' }}
     runs-on: ubuntu-latest
     environment: production
     env:
