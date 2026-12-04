@@ -64,8 +64,11 @@ jobs:
           echo "=== Índices relevantes atualmente existentes ==="
           wrangler d1 execute central-ia-db --remote --command "SELECT name FROM sqlite_master WHERE type='index' AND (name LIKE 'idx_affiliate%' OR name LIKE 'idx_hotmart%' OR name LIKE 'idx_publication%') ORDER BY name" --json
 
+  # Fail closed until the existing production schema is reconciled with every historical migration.
+  # Several older migrations contain non-idempotent ALTER TABLE statements and may already
+  # have been applied manually without entries in d1_migrations.
   apply:
-    if: ${{ github.ref == 'refs/heads/main' && inputs.mode == 'apply' && inputs.confirm == 'APLICAR' }}
+    if: ${{ false }}
     needs: plan
     runs-on: ubuntu-latest
     environment: production
