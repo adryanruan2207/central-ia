@@ -497,7 +497,7 @@ async function createNextAffiliateCampaignDraft(env, nowIso) {
 }
 
 async function syncNextAwinProductFeed(env, nowIso) {
-  if (!env.AWIN_API_TOKEN || !/^[0-9]+$/.test(String(env.AWIN_PUBLISHER_ID || ""))) {
+  if ((!env.AWIN_API_TOKEN && !env.AWIN_DATAFEED_API_KEY) || !/^[0-9]+$/.test(String(env.AWIN_PUBLISHER_ID || ""))) {
     return { skipped: true, reason: "awin_credentials_missing" };
   }
   if (!env.API_TOKEN) return { skipped: true, reason: "internal_api_token_missing" };
