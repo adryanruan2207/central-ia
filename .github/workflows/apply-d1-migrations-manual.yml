@@ -1,24 +1,21 @@
-name: Aplicar migrações D1 (manual — execução sob demanda)
+name: Diagnóstico somente leitura do D1 de produção
 
 on:
-  # Execução automática por push desativada: o esquema Awin é aplicado pelo workflow dedicado e idempotente.
   workflow_dispatch:
-    inputs:
-      confirm:
-        description: "Digite APLICAR para executar as migrações pendentes no banco central-ia-db de produção"
-        required: true
-        type: string
 
 permissions:
   contents: read
 
+concurrency:
+  group: central-ia-d1-production-migrations
+  cancel-in-progress: false
+
 jobs:
-  apply:
-    if: ${{ github.event_name == 'push' || inputs.confirm == 'APLICAR' }}
+  plan:
+    if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
-    environment: production
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_READONLY_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - name: Checkout
@@ -32,15 +29,81 @@ jobs:
       - name: Install Wrangler
         run: npm install --global wrangler
 
-      - name: Validate Cloudflare credentials
+      - name: Validate read-only Cloudflare credentials
         run: |
-          test -n "$CLOUDFLARE_API_TOKEN" || (echo "Missing CLOUDFLARE_API_TOKEN repository secret" && exit 1)
-          test -n "$CLOUDFLARE_ACCOUNT_ID" || (echo "Missing CLOUDFLARE_ACCOUNT_ID repository secret" && exit 1)
+          test -n "$CLOUDFLARE_API_TOKEN" || (echo "::error::Configure o secret CLOUDFLARE_D1_READONLY_API_TOKEN com um token Cloudflare somente de leitura D1." && exit 1)
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || (echo "::error::Missing CLOUDFLARE_ACCOUNT_ID" && exit 1)
 
-      - name: Show pending D1 migrations
+      - name: Inspect production D1 schema and migration history (read-only)
+        working-directory: worker
+        run: |
+          set -euo pipefail
+          echo "Este job é somente leitura; nenhuma migração será aplicada ou inicializada."
+          echo "=== Verificar se o histórico já existe, sem criá-lo ==="
+          wrangler d1 execute central-ia-db --remote --command "SELECT name FROM sqlite_master WHERE type='table' AND name='d1_migrations'" --json > /tmp/d1-migration-table.json
+          cat /tmp/d1-migration-table.json
+          if grep -q '"name"[[:space:]]*:[[:space:]]*"d1_migrations"' /tmp/d1-migration-table.json; then
+            echo "=== Histórico já existente de migrações ==="
+            wrangler d1 execute central-ia-db --remote --command "SELECT id, name, applied_at FROM d1_migrations ORDER BY id" --json
+          else
+            echo "::warning::A tabela d1_migrations não existe. Nenhum histórico será inicializado por este diagnóstico."
+          fi
+          echo "=== Colunas atuais das tabelas afetadas por migrations ==="
+          for table in tasks affiliate_products publication_queue instagram_integrations; do
+            echo "--- $table ---"
+            wrangler d1 execute central-ia-db --remote --command "PRAGMA table_info($table)" --json
+          done
+          echo "=== Tabelas relacionadas a afiliados, cliques, Hotmart, Awin e Instagram ==="
+          wrangler d1 execute central-ia-db --remote --command "SELECT name FROM sqlite_master WHERE type='table' AND (name LIKE '%awin%' OR name LIKE '%affiliate%' OR name LIKE '%hotmart%' OR name LIKE '%instagram%' OR name LIKE '%publication%' OR name LIKE '%commerce%') ORDER BY name" --json
+          echo "=== Índices relevantes atualmente existentes ==="
+          wrangler d1 execute central-ia-db --remote --command "SELECT name FROM sqlite_master WHERE type='index' AND (name LIKE 'idx_affiliate%' OR name LIKE 'idx_hotmart%' OR name LIKE 'idx_publication%') ORDER BY name" --json
+
+  # Fail closed until the existing production schema is reconciled with every historical migration.
+  # Several older migrations contain non-idempotent ALTER TABLE statements and may already
+  # have been applied manually without entries in d1_migrations.
+  apply:
+    if: ${{ false }}
+    needs: plan
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_WRITE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Wrangler
+        run: npm install --global wrangler
+
+      - name: Validate production Cloudflare credentials
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || (echo "::error::Configure CLOUDFLARE_D1_WRITE_API_TOKEN como secret do environment production." && exit 1)
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || (echo "::error::Missing CLOUDFLARE_ACCOUNT_ID" && exit 1)
+
+      - name: Re-list pending D1 migrations after environment approval
         working-directory: worker
         run: wrangler d1 migrations list central-ia-db --remote
 
       - name: Apply pending D1 migrations
         working-directory: worker
         run: wrangler d1 migrations apply central-ia-db --remote
+
+      - name: Verify production schema after migration (read-only)
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_READONLY_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || (echo "::error::Configure CLOUDFLARE_D1_READONLY_API_TOKEN para verificação pós-migração." && exit 1)
+          for table in tasks affiliate_products publication_queue instagram_integrations; do
+            echo "--- Verificação pós-migração: $table ---"
+            wrangler d1 execute central-ia-db --remote --command "PRAGMA table_info($table)" --json
+          done
+          wrangler d1 execute central-ia-db --remote --command "SELECT name FROM sqlite_master WHERE type='table' AND (name LIKE '%awin%' OR name LIKE '%affiliate%' OR name LIKE '%hotmart%' OR name LIKE '%instagram%' OR name LIKE '%publication%' OR name LIKE '%commerce%') ORDER BY name" --json
+          wrangler d1 execute central-ia-db --remote --command "SELECT name FROM sqlite_master WHERE type='index' AND (name LIKE 'idx_affiliate%' OR name LIKE 'idx_hotmart%' OR name LIKE 'idx_publication%') ORDER BY name" --json

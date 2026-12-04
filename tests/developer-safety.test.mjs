@@ -112,7 +112,7 @@ test("Worker e scripts JavaScript da interface não possuem erros de sintaxe", (
 test("implantação do Worker depende da aprovação dos testes", async () => {
   const workflow = await readFile(new URL("../.github/workflows/deploy-worker.yml", import.meta.url), "utf8");
   assert.match(workflow, /node --test tests\/\*\.test\.mjs/);
-  assert.match(workflow, /deploy:\n\s+needs: test/);
+  assert.match(workflow, /deploy:\n\s+if: github\.event_name == ['"]workflow_dispatch['"]\n\s+needs: test/);
 });
 
 test("planejador da IA permanece somente leitura e possui limite de uso", () => {
