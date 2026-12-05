@@ -759,10 +759,9 @@ async function syncAwinTransactionSnapshot(env, nowIso) {
 }
 
 async function runMinuteHealthAudit(env, checkedAt) {
- // O cron dispara a cada cinco minutos, mas a auditoria completa não precisa
- // repetir todas as leituras em cada invocação. Dez minutos mantém a auditoria
- // dentro da janela pública de frescor de quinze minutos e reduz leituras D1.
- const auditIntervalMs = 10 * 60 * 1000;
+ // O cron dispara a cada cinco minutos, mas a auditoria completa ocorre
+ // no máximo uma vez por hora para preservar a cota diária de leituras D1.
+ const auditIntervalMs = 60 * 60 * 1000;
  try {
   const lastAudit = await env.DB.prepare("SELECT checked_at FROM system_health_checks ORDER BY checked_at DESC LIMIT 1").first();
   const lastAuditAt = Date.parse(lastAudit?.checked_at || "");
@@ -955,25 +954,24 @@ async function handle(request, env) {
         await env.DB.prepare("SELECT 1 AS ok").first();
         database.ok = true;
         const requiredTables = ["tasks","activity_log","affiliate_products","supplier_leads","affiliate_programs","publication_queue","chat_messages","notifications","system_health_checks","commerce_accounts","advertiser_leads","awin_advertisers","awin_feed_products","awin_commission_groups","awin_commission_sync_state","awin_feed_sync_state","affiliate_tracking_links","affiliate_click_events","affiliate_conversion_events"];
-        const checks = await Promise.all(requiredTables.map(async table => {
-          try {
-            await env.DB.prepare("SELECT 1 FROM " + table + " LIMIT 1").first();
-            return {table,ok:true};
-          } catch (error) {
-            return {table,ok:false,error:String(error?.message || error).slice(0,160)};
-          }
-        }));
-        database.tables = Object.fromEntries(checks.map(({table,ok}) => [table,ok]));
-        database.table_errors = checks.filter(item => !item.ok).map(({table,error}) => ({table,error}));
+        // Consulte o catálogo SQLite uma única vez. SELECT 1 em cada tabela
+        // consome leituras de dados e pode esgotar a cota diária do D1.
         try {
           const catalog = await env.DB.prepare(
             "SELECT name, type FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY type, name"
           ).all();
-          database.discovered_objects = (catalog.results || []).map(({name,type}) => ({name,type}));
+          const objects = catalog.results || [];
+          const tableNames = new Set(objects.filter(item => item.type === "table").map(item => item.name));
+          database.discovered_objects = objects.map(({name,type}) => ({name,type}));
+          database.tables = Object.fromEntries(requiredTables.map(table => [table, tableNames.has(table)]));
+          database.table_errors = requiredTables.filter(table => !tableNames.has(table)).map(table => ({table,error:"Tabela não encontrada no catálogo SQLite."}));
           database.catalog_ok = true;
         } catch (error) {
+          const message = String(error?.message || error).slice(0,160);
           database.catalog_ok = false;
-          database.catalog_error = String(error?.message || error).slice(0,160);
+          database.catalog_error = message;
+          database.table_errors = requiredTables.map(table => ({table,error:message}));
+          database.tables = Object.fromEntries(requiredTables.map(table => [table,false]));
         }
         const productColumnsRequired = ["id","name","marketplace","product_url","affiliate_url","affiliate_program_id","commission_rate","commission_source_url","notes","status","created_at","updated_at","awin_advertiser_id","awin_feed_product_id","source_image_url","source_price","source_currency","source_availability","source_brand","source_gtin"];
         try {
@@ -985,7 +983,7 @@ async function handle(request, env) {
           database.product_columns_error = String(error?.message || error).slice(0,160);
           database.missing_product_columns = productColumnsRequired;
         }
-        database.schema_ready = checks.every(([,ok]) => ok) && (database.missing_product_columns || []).length === 0;
+        database.schema_ready = database.catalog_ok === true && requiredTables.every(table => database.tables[table] === true) && (database.missing_product_columns || []).length === 0;
       } catch (error) {
         database.error = String(error?.message || error).slice(0,160);
       }
