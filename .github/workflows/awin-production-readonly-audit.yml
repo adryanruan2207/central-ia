@@ -1,0 +1,51 @@
+name: Auditoria somente leitura Awin e afiliados
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: awin-production-readonly-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Wrangler
+        run: npm install --global wrangler@4
+
+      - name: Validate read-only credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_READONLY_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          echo "Credenciais somente leitura presentes; valores ocultos."
+
+      - name: Audit production affiliate data (read-only)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_READONLY_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          echo "Esta auditoria executa somente SELECT; nenhuma escrita ou migration."
+          wrangler d1 execute central-ia-db --remote --command "SELECT 'awin_advertisers_total' AS metric, COUNT(*) AS value FROM awin_advertisers UNION ALL SELECT 'awin_advertisers_active', COUNT(*) FROM awin_advertisers WHERE partnership_status = 'ACTIVE' UNION ALL SELECT 'awin_feed_products_total', COUNT(*) FROM awin_feed_products UNION ALL SELECT 'affiliate_products_total', COUNT(*) FROM affiliate_products UNION ALL SELECT 'affiliate_products_awin', COUNT(*) FROM affiliate_products WHERE LOWER(marketplace) = 'awin' UNION ALL SELECT 'affiliate_programs_approved', COUNT(*) FROM affiliate_programs WHERE status = 'approved' UNION ALL SELECT 'awin_feed_sync_rows', COUNT(*) FROM awin_feed_sync_state" --json
+          echo "=== Estado recente da sincronização (sem dados de clientes) ==="
+          wrangler d1 execute central-ia-db --remote --command "SELECT advertiser_id, feed_locale, products_count, last_attempt_at, last_success_at, last_error FROM awin_feed_sync_state ORDER BY COALESCE(last_attempt_at, '') DESC LIMIT 10" --json
+          echo "=== Histórico de migrations (último registro) ==="
+          wrangler d1 execute central-ia-db --remote --command "SELECT COUNT(*) AS applied_migrations, MAX(id) AS max_migration_id, (SELECT name FROM d1_migrations ORDER BY id DESC LIMIT 1) AS last_migration_name FROM d1_migrations" --json
