@@ -4002,7 +4002,7 @@ export default {
           await record(env, "awin_commission_groups_auto_sync_failed", String(error?.message || "Falha ao sincronizar grupos de comissão Awin").slice(0, 240));
         }
       }
-      if (env.AWIN_API_TOKEN && env.AWIN_PUBLISHER_ID && env.API_TOKEN) {
+      if ((env.AWIN_API_TOKEN || env.AWIN_DATAFEED_API_KEY) && env.AWIN_PUBLISHER_ID && env.API_TOKEN) {
         try {
           const feedSync = await syncNextAwinProductFeed(env, now);
           if (!feedSync.skipped) await record(env, "awin_product_feed_auto_sync_completed", JSON.stringify(feedSync));
