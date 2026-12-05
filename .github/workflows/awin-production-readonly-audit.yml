@@ -62,5 +62,12 @@ jobs:
           echo "=== Estado recente da sincronização (sem dados de clientes) ==="
           wrangler d1 execute central-ia-db --remote --command "SELECT advertiser_id, feed_locale, products_count, last_attempt_at, last_success_at, last_error FROM awin_feed_sync_state ORDER BY COALESCE(last_attempt_at, '') DESC LIMIT 10" --json
 
+
+          echo "=== Distribuição de status das parcerias Awin (somente leitura) ==="
+          wrangler d1 execute central-ia-db --remote --command "SELECT partnership_status, COUNT(*) AS total FROM awin_advertisers GROUP BY partnership_status ORDER BY partnership_status" --json
+
+          echo "=== Eventos recentes da integração Awin (somente leitura; sem tokens) ==="
+          wrangler d1 execute central-ia-db --remote --command "SELECT event, details, created_at FROM activity_log WHERE LOWER(event) LIKE '%awin%' ORDER BY created_at DESC LIMIT 40" --json
+
           echo "=== Histórico de migrations (último registro) ==="
           wrangler d1 execute central-ia-db --remote --command "SELECT COUNT(*) AS applied_migrations, MAX(id) AS max_migration_id, (SELECT name FROM d1_migrations ORDER BY id DESC LIMIT 1) AS last_migration_name FROM d1_migrations" --json
