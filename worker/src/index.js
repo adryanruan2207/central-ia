@@ -997,7 +997,7 @@ async function handle(request, env) {
       } catch {}
     }
     const auditAgeMs = latestAudit?.checked_at ? Date.now() - Date.parse(latestAudit.checked_at) : Infinity;
-    const auditFresh = Number.isFinite(auditAgeMs) && auditAgeMs >= 0 && auditAgeMs <= 15 * 60 * 1000;
+    const auditFresh = Number.isFinite(auditAgeMs) && auditAgeMs >= 0 && auditAgeMs <= 65 * 60 * 1000;
     const auditedChecks = Array.isArray(latestAudit?.details?.checks) ? latestAudit.details.checks : [];
     const auditedOK = name => auditFresh && auditedChecks.some(item => item.name === name && item.ok === true);
     const components = {
