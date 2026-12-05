@@ -1,0 +1,54 @@
+name: Auditoria detalhada somente leitura do esquema D1
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: central-ia-d1-schema-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_READONLY_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Baixar repositório
+        uses: actions/checkout@v4
+
+      - name: Preparar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Instalar Wrangler
+        run: npm install --global wrangler
+
+      - name: Validar credenciais somente de leitura
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || (echo "::error::Configure CLOUDFLARE_D1_READONLY_API_TOKEN com permissão somente de leitura D1." && exit 1)
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || (echo "::error::Configure CLOUDFLARE_ACCOUNT_ID." && exit 1)
+
+      - name: Conferir esquema e histórico sem alterar o banco
+        working-directory: worker
+        run: |
+          set -euo pipefail
+          echo "AUDITORIA SOMENTE DE LEITURA: nenhuma tabela, coluna, linha ou migração será alterada."
+          echo "=== Histórico de migrações ==="
+          wrangler d1 execute central-ia-db --remote --command "SELECT id, name, applied_at FROM d1_migrations ORDER BY id" --json
+
+          echo "=== Colunas das tabelas envolvidas nas migrações 18 a 26 ==="
+          for table in awin_advertisers awin_feed_products awin_commission_groups awin_commission_sync_state awin_feed_sync_state affiliate_products affiliate_tracking_links affiliate_click_events affiliate_conversion_events hotmart_webhook_events instagram_integrations publication_queue; do
+            echo "--- Tabela: $table ---"
+            wrangler d1 execute central-ia-db --remote --command "PRAGMA table_info($table)" --json
+          done
+
+          echo "=== Tabelas existentes ==="
+          wrangler d1 execute central-ia-db --remote --command "SELECT name FROM sqlite_master WHERE type='table' AND (name LIKE '%awin%' OR name LIKE '%affiliate%' OR name LIKE '%hotmart%' OR name LIKE '%instagram%' OR name LIKE '%publication%') ORDER BY name" --json
+
+          echo "=== Índices existentes ==="
+          wrangler d1 execute central-ia-db --remote --command "SELECT name, tbl_name, sql FROM sqlite_master WHERE type='index' AND (name LIKE '%awin%' OR name LIKE '%affiliate%' OR name LIKE '%hotmart%' OR name LIKE '%publication%') ORDER BY name" --json
