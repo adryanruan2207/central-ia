@@ -962,7 +962,6 @@ async function handle(request, env) {
           ).all();
           const objects = catalog.results || [];
           const tableNames = new Set(objects.filter(item => item.type === "table").map(item => item.name));
-          database.discovered_objects = objects.map(({name,type}) => ({name,type}));
           database.tables = Object.fromEntries(requiredTables.map(table => [table, tableNames.has(table)]));
           database.table_errors = requiredTables.filter(table => !tableNames.has(table)).map(table => ({table,error:"Tabela não encontrada no catálogo SQLite."}));
           database.catalog_ok = true;
