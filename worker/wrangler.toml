@@ -5,6 +5,9 @@ compatibility_date = "2026-11-19"
 [observability]
 enabled = true
 
+[vars]
+AWIN_PUBLISHER_ID = "3171011"
+
 [[d1_databases]]
 binding = "DB"
 database_name = "central-ia-db"
