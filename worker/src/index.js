@@ -759,9 +759,9 @@ async function syncAwinTransactionSnapshot(env, nowIso) {
 }
 
 async function runMinuteHealthAudit(env, checkedAt) {
- // O cron dispara a cada cinco minutos, mas a auditoria completa ocorre
- // no máximo uma vez por hora para preservar a cota diária de leituras D1.
- const auditIntervalMs = 60 * 60 * 1000;
+ // O cron dispara a cada cinco minutos; a auditoria completa roda a cada dez
+ // minutos para equilibrar detecção de falhas e consumo de leituras D1.
+ const auditIntervalMs = 10 * 60 * 1000;
  try {
   const lastAudit = await env.DB.prepare("SELECT checked_at FROM system_health_checks ORDER BY checked_at DESC LIMIT 1").first();
   const lastAuditAt = Date.parse(lastAudit?.checked_at || "");
@@ -997,7 +997,7 @@ async function handle(request, env) {
       } catch {}
     }
     const auditAgeMs = latestAudit?.checked_at ? Date.now() - Date.parse(latestAudit.checked_at) : Infinity;
-    const auditFresh = Number.isFinite(auditAgeMs) && auditAgeMs >= 0 && auditAgeMs <= 65 * 60 * 1000;
+    const auditFresh = Number.isFinite(auditAgeMs) && auditAgeMs >= 0 && auditAgeMs <= 15 * 60 * 1000;
     const auditedChecks = Array.isArray(latestAudit?.details?.checks) ? latestAudit.details.checks : [];
     const auditedOK = name => auditFresh && auditedChecks.some(item => item.name === name && item.ok === true);
     const components = {
