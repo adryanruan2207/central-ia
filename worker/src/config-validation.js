@@ -13,7 +13,7 @@ function validateWranglerCandidate(source) {
       if (!allowedSections.has(section) || section === "root") return {ok:false,reason:"unknown_section"};
       continue;
     }
-    const pair = line.match(/^([a-z0-9_]+)\s*=\s*(.+)$/);
+    const pair = line.match(/^([A-Za-z0-9_]+)\s*=\s*(.+)$/);
     if (!pair) return {ok:false,reason:"invalid_line",line};
     const key = section + "." + pair[1];
     if (seen.has(key)) return {ok:false,reason:"duplicate_key"};
