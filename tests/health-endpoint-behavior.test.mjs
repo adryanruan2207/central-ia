@@ -80,5 +80,7 @@ test("/health não declara banco pronto quando a leitura do catálogo falha", as
   assert.equal(body.database.catalog_error, "D1 daily read quota exceeded");
   assert.equal(body.components.database, false);
   assert.equal(body.health_checked_at, null);
+  assert.equal(body.database.product_columns_error, "Verificação adiada porque o catálogo SQLite não pôde ser consultado.");
+  assert.equal(DB.calls.some(sql => sql === "PRAGMA table_info(affiliate_products)"), false);
   assert.equal(DB.calls.some(sql => sql.startsWith("SELECT checked_at, status, details")), false);
 });
