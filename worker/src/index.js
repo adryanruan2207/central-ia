@@ -988,7 +988,7 @@ async function handle(request, env) {
         database.error = String(error?.message || error).slice(0,160);
       }
     }
-    const schemaReady = database.ok && database.schema_ready !== false;
+    const schemaReady = database.ok === true && database.schema_ready === true;
     let latestAudit = null;
     if (env.DB && schemaReady) {
       try {
