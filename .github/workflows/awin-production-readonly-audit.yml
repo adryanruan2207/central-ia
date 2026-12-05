@@ -43,9 +43,24 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
+          audit_query() {
+            local metric="$1"
+            local sql="$2"
+            echo "=== $metric ==="
+            wrangler d1 execute central-ia-db --remote --command "$sql" --json
+          }
+
           echo "Esta auditoria executa somente SELECT; nenhuma escrita ou migration."
-          wrangler d1 execute central-ia-db --remote --command "SELECT 'awin_advertisers_total' AS metric, COUNT(*) AS value FROM awin_advertisers UNION ALL SELECT 'awin_advertisers_active', COUNT(*) FROM awin_advertisers WHERE partnership_status = 'ACTIVE' UNION ALL SELECT 'awin_feed_products_total', COUNT(*) FROM awin_feed_products UNION ALL SELECT 'affiliate_products_total', COUNT(*) FROM affiliate_products UNION ALL SELECT 'affiliate_products_awin', COUNT(*) FROM affiliate_products WHERE LOWER(marketplace) = 'awin' UNION ALL SELECT 'affiliate_programs_approved', COUNT(*) FROM affiliate_programs WHERE status = 'approved' UNION ALL SELECT 'awin_feed_sync_rows', COUNT(*) FROM awin_feed_sync_state" --json
+          audit_query "Anunciantes Awin cadastrados" "SELECT COUNT(*) AS awin_advertisers_total FROM awin_advertisers"
+          audit_query "Anunciantes Awin ativos" "SELECT COUNT(*) AS awin_advertisers_active FROM awin_advertisers WHERE partnership_status = 'ACTIVE'"
+          audit_query "Produtos no feed Awin" "SELECT COUNT(*) AS awin_feed_products_total FROM awin_feed_products"
+          audit_query "Produtos afiliados totais" "SELECT COUNT(*) AS affiliate_products_total FROM affiliate_products"
+          audit_query "Produtos afiliados originados da Awin" "SELECT COUNT(*) AS affiliate_products_awin FROM affiliate_products WHERE LOWER(marketplace) = 'awin'"
+          audit_query "Programas afiliados aprovados" "SELECT COUNT(*) AS affiliate_programs_approved FROM affiliate_programs WHERE status = 'approved'"
+          audit_query "Registros de sincronização do feed Awin" "SELECT COUNT(*) AS awin_feed_sync_rows FROM awin_feed_sync_state"
+
           echo "=== Estado recente da sincronização (sem dados de clientes) ==="
           wrangler d1 execute central-ia-db --remote --command "SELECT advertiser_id, feed_locale, products_count, last_attempt_at, last_success_at, last_error FROM awin_feed_sync_state ORDER BY COALESCE(last_attempt_at, '') DESC LIMIT 10" --json
+
           echo "=== Histórico de migrations (último registro) ==="
           wrangler d1 execute central-ia-db --remote --command "SELECT COUNT(*) AS applied_migrations, MAX(id) AS max_migration_id, (SELECT name FROM d1_migrations ORDER BY id DESC LIMIT 1) AS last_migration_name FROM d1_migrations" --json
