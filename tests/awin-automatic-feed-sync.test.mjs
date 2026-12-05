@@ -49,3 +49,14 @@ test("Data Feed mode bypasses commission cache even when Publisher API token is 
   assert.match(syncFunction, /no_due_active_advertiser_for_datafeed/);
 
 });
+
+test("scheduled Awin feed sync runs with either Publisher API token or Data Feed API key", () => {
+  const scheduledStart = worker.indexOf("async scheduled(event, env, ctx)");
+  assert.ok(scheduledStart >= 0, "scheduled handler should exist");
+  const scheduled = worker.slice(scheduledStart);
+  assert.match(
+    scheduled,
+    /if \(\(env\.AWIN_API_TOKEN \|\| env\.AWIN_DATAFEED_API_KEY\) && env\.AWIN_PUBLISHER_ID && env\.API_TOKEN\) \{[\s\S]{0,300}syncNextAwinProductFeed\(env, now\)/,
+    "the cron gate must accept either Awin credential supported by the feed importer"
+  );
+});
