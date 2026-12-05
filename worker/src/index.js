@@ -973,14 +973,21 @@ async function handle(request, env) {
           database.tables = Object.fromEntries(requiredTables.map(table => [table,false]));
         }
         const productColumnsRequired = ["id","name","marketplace","product_url","affiliate_url","affiliate_program_id","commission_rate","commission_source_url","notes","status","created_at","updated_at","awin_advertiser_id","awin_feed_product_id","source_image_url","source_price","source_currency","source_availability","source_brand","source_gtin"];
-        try {
-          const columnInfo = await env.DB.prepare("PRAGMA table_info(affiliate_products)").all();
-          const existingColumns = new Set((columnInfo.results || []).map(column => String(column.name)));
-          database.product_columns = Object.fromEntries(productColumnsRequired.map(column => [column, existingColumns.has(column)]));
-          database.missing_product_columns = productColumnsRequired.filter(column => !existingColumns.has(column));
-        } catch (error) {
-          database.product_columns_error = String(error?.message || error).slice(0,160);
-          database.missing_product_columns = productColumnsRequired;
+        if (database.catalog_ok === true) {
+          try {
+            const columnInfo = await env.DB.prepare("PRAGMA table_info(affiliate_products)").all();
+            const existingColumns = new Set((columnInfo.results || []).map(column => String(column.name)));
+            database.product_columns = Object.fromEntries(productColumnsRequired.map(column => [column, existingColumns.has(column)]));
+            database.missing_product_columns = productColumnsRequired.filter(column => !existingColumns.has(column));
+          } catch (error) {
+            database.product_columns_error = String(error?.message || error).slice(0,160);
+            database.missing_product_columns = productColumnsRequired;
+          }
+        } else {
+          // Sem acesso ao catálogo, adie também o PRAGMA para não consumir leituras D1
+          // adicionais quando a cota estiver esgotada. Colunas não verificadas não são ausentes.
+          database.product_columns_error = "Verificação adiada porque o catálogo SQLite não pôde ser consultado.";
+          database.missing_product_columns = [];
         }
         database.schema_ready = database.catalog_ok === true && requiredTables.every(table => database.tables[table] === true) && (database.missing_product_columns || []).length === 0;
       } catch (error) {
