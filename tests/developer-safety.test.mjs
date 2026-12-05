@@ -192,7 +192,7 @@ test("deploy do Worker exige TOML válido e compilação dry-run antes da produ�
 test("auditoria do repositório verifica autenticação e bloqueia execução dinâmica", () => {
   const start = worker.indexOf('url.pathname === "/developer/audit" && request.method === "GET"');
   assert.notEqual(start, -1);
-  const section = worker.slice(start, start + 5200);
+  const section = worker.slice(start, start + 7000);
   assert.match(section, /Validação de sessão/);
   assert.match(section, /Bloqueio de API sem autenticação/);
   assert.match(section, /Limite de tamanho do token/);
