@@ -33,7 +33,7 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN" || (echo "::error::Configure CLOUDFLARE_D1_READONLY_API_TOKEN com permissão somente de leitura D1." && exit 1)
           test -n "$CLOUDFLARE_ACCOUNT_ID" || (echo "::error::Configure CLOUDFLARE_ACCOUNT_ID." && exit 1)
 
-      - name: Conferir esquema e histórico sem alterar o banco
+      - name: Conferir esquema e histórico com consultas compactas
         working-directory: worker
         run: |
           set -euo pipefail
@@ -41,14 +41,5 @@ jobs:
           echo "=== Histórico de migrações ==="
           wrangler d1 execute central-ia-db --remote --command "SELECT id, name, applied_at FROM d1_migrations ORDER BY id" --json
 
-          echo "=== Colunas das tabelas envolvidas nas migrações 18 a 26 ==="
-          for table in awin_advertisers awin_feed_products awin_commission_groups awin_commission_sync_state awin_feed_sync_state affiliate_products affiliate_tracking_links affiliate_click_events affiliate_conversion_events hotmart_webhook_events instagram_integrations publication_queue; do
-            echo "--- Tabela: $table ---"
-            wrangler d1 execute central-ia-db --remote --command "PRAGMA table_info($table)" --json
-          done
-
-          echo "=== Tabelas existentes ==="
-          wrangler d1 execute central-ia-db --remote --command "SELECT name FROM sqlite_master WHERE type='table' AND (name LIKE '%awin%' OR name LIKE '%affiliate%' OR name LIKE '%hotmart%' OR name LIKE '%instagram%' OR name LIKE '%publication%') ORDER BY name" --json
-
-          echo "=== Índices existentes ==="
-          wrangler d1 execute central-ia-db --remote --command "SELECT name, tbl_name, sql FROM sqlite_master WHERE type='index' AND (name LIKE '%awin%' OR name LIKE '%affiliate%' OR name LIKE '%hotmart%' OR name LIKE '%publication%') ORDER BY name" --json
+          echo "=== Tabelas, colunas resumidas e índices ==="
+          wrangler d1 execute central-ia-db --remote --command "SELECT m.type AS object_type, m.name AS object_name, m.tbl_name AS table_name, m.sql AS definition, CASE WHEN m.type = 'table' THEN (SELECT group_concat(p.name || ':' || p.type || ':notnull=' || p.\"notnull\" || ':pk=' || p.pk, ', ') FROM pragma_table_info(m.name) AS p) ELSE NULL END AS columns_summary FROM sqlite_master AS m WHERE (m.type = 'table' AND m.name IN ('awin_advertisers','awin_feed_products','awin_commission_groups','awin_commission_sync_state','awin_feed_sync_state','affiliate_products','affiliate_tracking_links','affiliate_click_events','affiliate_conversion_events','hotmart_webhook_events','instagram_integrations','publication_queue')) OR (m.type = 'index' AND (m.name LIKE '%awin%' OR m.name LIKE '%affiliate%' OR m.name LIKE '%hotmart%' OR m.name LIKE '%publication%')) ORDER BY m.type, m.name" --json
