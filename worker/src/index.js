@@ -3919,8 +3919,8 @@ export default {
     ctx.waitUntil((async () => {
       if (!env.DB) return;
       const now = new Date().toISOString();
-      // O cron roda a cada 5 minutos; a auditoria acompanha cada execução,
-      // mantendo o monitoramento frequente sem aumentar a cadência de invocações.
+      // O cron roda a cada 5 minutos; runMinuteHealthAudit aplica cooldown de 10 minutos
+      // para evitar repetir leituras completas do D1 em cada invocação.
       await runMinuteHealthAudit(env, now);
 
       await record(env, "scheduled_check", "Verificação automática da fila executada.");
