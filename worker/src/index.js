@@ -956,10 +956,25 @@ async function handle(request, env) {
         database.ok = true;
         const requiredTables = ["tasks","activity_log","affiliate_products","supplier_leads","affiliate_programs","publication_queue","chat_messages","notifications","system_health_checks","commerce_accounts","advertiser_leads","awin_advertisers","awin_feed_products","awin_commission_groups","awin_commission_sync_state","awin_feed_sync_state","affiliate_tracking_links","affiliate_click_events","affiliate_conversion_events"];
         const checks = await Promise.all(requiredTables.map(async table => {
-          try { await env.DB.prepare("SELECT 1 FROM " + table + " LIMIT 1").first(); return [table,true]; }
-          catch { return [table,false]; }
+          try {
+            await env.DB.prepare("SELECT 1 FROM " + table + " LIMIT 1").first();
+            return {table,ok:true};
+          } catch (error) {
+            return {table,ok:false,error:String(error?.message || error).slice(0,160)};
+          }
         }));
-        database.tables = Object.fromEntries(checks);
+        database.tables = Object.fromEntries(checks.map(({table,ok}) => [table,ok]));
+        database.table_errors = checks.filter(item => !item.ok).map(({table,error}) => ({table,error}));
+        try {
+          const catalog = await env.DB.prepare(
+            "SELECT name, type FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY type, name"
+          ).all();
+          database.discovered_objects = (catalog.results || []).map(({name,type}) => ({name,type}));
+          database.catalog_ok = true;
+        } catch (error) {
+          database.catalog_ok = false;
+          database.catalog_error = String(error?.message || error).slice(0,160);
+        }
         const productColumnsRequired = ["id","name","marketplace","product_url","affiliate_url","affiliate_program_id","commission_rate","commission_source_url","notes","status","created_at","updated_at","awin_advertiser_id","awin_feed_product_id","source_image_url","source_price","source_currency","source_availability","source_brand","source_gtin"];
         try {
           const columnInfo = await env.DB.prepare("PRAGMA table_info(affiliate_products)").all();
